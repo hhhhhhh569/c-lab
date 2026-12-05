@@ -364,14 +364,189 @@
   }
   .kmp-ch.done { border-color: var(--ok); background: #12291b; }
   .kmp-ch.cur { border-color: var(--accent); background: #17243a; }
+
+  /* ---------- 顶部：进度 + 搜索 ---------- */
+  .topbar {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    flex-wrap: wrap;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+  }
+  .mastery {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 260px;
+    min-width: 220px;
+    font-size: 12.5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .mastery .bar {
+    flex: 1;
+    height: 7px;
+    background: var(--line);
+    border-radius: 4px;
+    overflow: hidden;
+    min-width: 70px;
+  }
+  .mastery .bar > div {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--ok));
+    transition: width .35s ease;
+  }
+  .mastery b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .searchbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 300px;
+    min-width: 240px;
+  }
+  .searchbox input {
+    flex: 1;
+    background: #0f131a;
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+    width: auto;
+  }
+  .searchbox input:focus { border-color: var(--accent); }
+  .searchbox input::placeholder { color: #5c6577; }
+
+  .hits {
+    margin: 0 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    overflow: hidden;
+  }
+  .hit {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 1.6;
+    cursor: pointer;
+  }
+  .hit:last-child { border-bottom: none; }
+  .hit:hover { background: #1a1f29; }
+  .hit .kind {
+    display: inline-block;
+    font-size: 10.5px;
+    letter-spacing: .4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--panel2);
+    color: var(--accent);
+    margin-right: 8px;
+    vertical-align: 1px;
+  }
+  .hit mark {
+    background: #3a3100;
+    color: var(--warn);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  .hit .where { color: var(--muted); font-size: 11.5px; }
+
+  /* ---------- 抽题模式 ---------- */
+  .modes {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .modes .lbl2 { font-size: 12px; color: var(--muted); margin-right: 2px; }
+  .modes select {
+    background: #0f131a;
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+  }
+  .modes select:focus { border-color: var(--accent); }
+
+  .tag {
+    display: inline-block;
+    font-size: 10.5px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0 5px;
+    margin-left: 8px;
+    vertical-align: 1px;
+  }
+  .tag.d1 { color: var(--ok); border-color: #1d4a2c; }
+  .tag.d2 { color: var(--warn); border-color: #4a3a1d; }
+  .tag.d3 { color: var(--err); border-color: #4a1d1f; }
+
+  .empty-big {
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 34px 10px;
+    line-height: 1.9;
+  }
+
+  /* ---------- 代码块操作条 ---------- */
+  .code-ops {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 0 0 10px;
+  }
+  .code-ops .btn { padding: 6px 14px; font-size: 12.5px; }
+  .code-ops a.btn {
+    display: inline-block;
+    text-decoration: none;
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-weight: 400;
+  }
+  .code-ops a.btn:hover { background: #1e242f; }
+  .copied {
+    color: var(--ok);
+    font-size: 12px;
+    align-self: center;
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>C Lab · C 语言与数据结构练习台</h1>
-    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + C 教材脉络 + 数据结构八章 + KMP 手算。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
+    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + C 教材脉络 + 数据结构八章 + KMP 手算。题库在 <code>data/questions.json</code>，加题不用动页面。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿。</p>
   </header>
+
+  <!-- ============ 顶部：知识点进度 + 全站搜索 ============ -->
+  <div class="topbar">
+    <div class="mastery">
+      <span>已掌握 <b id="mDone">0</b> / <b id="mTotal">0</b> 个知识点</span>
+      <span class="bar"><div id="mBar"></div></span>
+      <button class="btn ghost" id="mReset" style="padding:5px 11px;font-size:12px">清零</button>
+    </div>
+    <div class="searchbox">
+      <input type="text" id="searchInput" placeholder="搜索知识点 / 题目 / 代码注释…">
+      <button class="btn ghost" id="searchClear" style="display:none;padding:7px 12px;font-size:12.5px">清空</button>
+    </div>
+  </div>
+  <div id="searchHits"></div>
 
   <nav class="tabs">
     <button class="tab active" data-panel="pitfalls">易错点</button>
@@ -395,11 +570,25 @@
   <!-- ============ 面板 2：自测 ============ -->
   <section id="panel-quiz" class="hidden">
     <div class="card">
+      <div class="modes">
+        <span class="lbl2">抽题</span>
+        <select id="modeSelect">
+          <option value="random10">随机 10 题</option>
+          <option value="chapter">按章节</option>
+          <option value="wrong">只抽错题</option>
+          <option value="all">全部题目</option>
+        </select>
+        <select id="chapterSelect" style="display:none"></select>
+        <button class="btn" id="qStart">开始</button>
+        <span class="lbl2" id="modeHint" style="margin-left:6px"></span>
+      </div>
+
       <div class="score-bar">
         <span>进度 <b id="qDone">0</b> / <b id="qTotal">0</b></span>
         <div class="progress"><div id="qBar"></div></div>
         <span>答对 <b id="qRight">0</b></span>
-        <button class="btn ghost" id="qReset">重做</button>
+        <span>错题本 <b id="qWrongN">0</b></span>
+        <button class="btn ghost" id="qReset">重做本组</button>
       </div>
       <div id="quizList"></div>
     </div>
@@ -431,6 +620,7 @@
       <h2>四个可编译的核心实现</h2>
       <p class="hint">每段都能单独编译运行，带 assert 自测。建议复制到自己电脑上编译一遍，改改看。</p>
       <div class="demo-row" id="codeTabs"></div>
+      <div class="code-ops" id="codeOps"></div>
       <div id="codeView"></div>
     </div>
   </section>
@@ -642,90 +832,26 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   ];
 
   /* ============================================================
-     二、自测题
+     二、题库：全部来自 data/questions.json
+     页面只负责渲染，加题只需改 JSON。
      ============================================================ */
-  var QUIZ = [
-    {
-      q: "下面这段代码运行后输出什么？<br><code>int a[5] = {1,2,3,4,5};<br>printf(\"%d\", *(a + 3));</code>",
-      opts: ["4", "1", "3", "地址值"],
-      ans: 0,
-      why: "<b>a + 3</b> 是「第 4 个元素的地址」，因为 a 本身等价于 &a[0]。对地址解引用 <b>*(a+3)</b> 得到 a[3] 的值，也就是 4。记住 <b>a[i] 完全等价于 *(a+i)</b>，这也是为什么 3[a] 也是合法的。"
-    },
-    {
-      q: "二叉树的前序遍历顺序是？",
-      opts: ["左 根 右", "根 左 右", "左 右 根", "根 右 左"],
-      ans: 1,
-      why: "前序 = <b>根 左 右</b>（先访问根）；中序 = 左 根 右；后序 = 左 右 根。<b>只有中序对二叉搜索树是升序</b>，这个性质考试极常考。"
-    },
-    {
-      q: "循环队列（容量 CAP，牺牲一个单元）判断「队满」的条件是？",
-      opts: ["front == rear", "rear == CAP", "(rear + 1) % CAP == front", "size == CAP"],
-      ans: 2,
-      why: "<b>front == rear</b> 是<b>队空</b>的条件。如果队满也用 front == rear，就没法区分空和满了，所以牺牲一个存储单元：<b>(rear + 1) % CAP == front</b> 表示满了。代价是实际只能存 CAP-1 个元素。"
-    },
-    {
-      q: "单链表删除结点时，用二级指针 <code>Node **pp</code> 的最大好处是？",
-      opts: [
-        "运行速度更快",
-        "节省内存",
-        "可以删除多个结点",
-        "不需要单独处理「删除头结点」的特殊情况"
-      ],
-      ans: 3,
-      why: "普通写法在删头结点时，要<code>head = head->next</code>，和删中间结点时<code>prev->next = cur->next</code>是两套逻辑。用 <b>Node **pp = &head</b> 之后，「修改 head」和「修改某个 next」都变成 <b>*pp = ...</b> 同一件事，代码只有一份。速度并不更快。"
-    },
-    {
-      q: "结构体 <code>struct { char a; int b; char c; }</code> 在 64 位下 sizeof 通常是？",
-      opts: ["12", "6", "8", "16"],
-      ans: 0,
-      why: "<b>内存对齐</b>：char a 占 1 字节，但 int b 要 4 字节对齐，所以 a 后面<b>补 3 字节</b>；b 占 4 字节；char c 占 1 字节，结构体整体还要按最大成员对齐补齐，c 后面再补 3 字节。合计 1+3+4+1+3 = <b>12</b>。这也是为什么把 int 放前面能省内存。"
-    },
-    {
-      q: "关于 <code>malloc</code> 和 <code>free</code>，说法正确的是？",
-      opts: [
-        "malloc 分配的内存自动初始化为 0",
-        "malloc 可能返回 NULL，必须检查",
-        "free 之后指针会自动变成 NULL",
-        "malloc 分配的内存不需要 free"
-      ],
-      ans: 1,
-      why: "malloc <b>不清零</b>（内存里是垃圾值，要清零用 calloc）；free <b>不会</b>把指针置空；必须自己 free 否则内存泄漏。唯一正确的是<b>必须检查返回值</b>——分配失败会返回 NULL，直接解引用就崩。"
-    },
-    {
-      q: "下面哪个操作在数组中间插入元素的平均时间复杂度是 O(n)？",
-      opts: ["在中间插入", "访问 a[i]", "在末尾追加", "修改 a[i]"],
-      ans: 0,
-      why: "数组的<b>随机访问是 O(1)</b>（下标直接算地址），修改也是 O(1)。但在中间插入要<b>把后面所有元素整体后移一位</b>，平均要移动 n/2 个，所以是 <b>O(n)</b>。这正是链表相对数组的优势所在。"
-    },
-    {
-      q: "栈和队列的核心区别是？",
-      opts: [
-        "栈用数组实现，队列用链表实现",
-        "栈只能存整数，队列可以存任意类型",
-        "栈的空间一定更小",
-        "栈后进先出，队列先进先出"
-      ],
-      ans: 3,
-      why: "<b>栈 LIFO</b>（后进先出，像叠盘子），<b>队列 FIFO</b>（先进先出，像排队）。两者都可以用数组或链表实现，跟存储方式无关，也跟元素类型无关。"
-    },
-    {
-      q: "<code>sizeof(\"C program\")</code> 和 <code>strlen(\"C program\")</code> 分别是多少？",
-      opts: ["都是 9", "都是 10", "10 和 9", "9 和 10"],
-      ans: 2,
-      why: "教材 6.3.4 节专门强调了这点：<code>\"C program\"</code> 有 9 个可见字符，但系统会<b>自动在末尾补一个 <code>'\\0'</code></b>，所以它占 10 个字节，<code>sizeof</code> 返回 10；而 <code>strlen</code> 数到 <code>'\\0'</code> 就停，返回 9。<b>永远差 1</b>，这是最经典的送命题。"
-    },
-    {
-      q: "教材第 8 章说「指针是带类型的地址」，这意味着什么？",
-      opts: [
-        "指针就是一个整数，存的是内存编号",
-        "不同类型的指针可以随意互相赋值",
-        "指针的地址里既含内存编号，也含它指向的数据类型信息",
-        "指针变量必须先 malloc 才能使用"
-      ],
-      ans: 2,
-      why: "书 8.1 节原话：地址「包括位置信息（内存编号）和它所指向的数据的类型信息」。所以 <code>&amp;a</code>（int）和 <code>&amp;b</code>（float）即使编号相同也是<b>不同的地址</b>。这也解释了为什么 <code>int *p; p = &amp;b;</code> 是错的 —— 不是值不对，是<b>类型不匹配</b>。"
-    }
-  ];
+  var BANK = null;          // { meta, topics, questions }
+
+  // 加载题库；失败时把原因显示在自测面板里，而不是静默空白
+  function loadBank() {
+    return fetch("data/questions.json", { cache: "no-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || !Array.isArray(d.questions) || !Array.isArray(d.topics)) {
+          throw new Error("题库结构不对");
+        }
+        BANK = d;
+        return d;
+      });
+  }
 
   /* ============================================================
      三、核心代码
@@ -983,28 +1109,212 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   });
 
   /* ============================================================
-     十、自测
+     十、进度：错题本 + 已掌握知识点（localStorage）
+     ============================================================ */
+  var LS_KEY = "clab.v1";
+
+  function lsLoad() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (!raw) return { wrong: [], mastered: [] };
+      var o = JSON.parse(raw);
+      return {
+        wrong: Array.isArray(o.wrong) ? o.wrong : [],
+        mastered: Array.isArray(o.mastered) ? o.mastered : []
+      };
+    } catch (e) {
+      return { wrong: [], mastered: [] };
+    }
+  }
+
+  function lsSave(state) {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        wrong: state.wrong,
+        mastered: state.mastered
+      }));
+    } catch (e) {
+      // 隐私模式下 localStorage 可能不可写，忽略即可，不影响当次使用
+    }
+  }
+
+  var PROGRESS = lsLoad();
+
+  function markWrong(qid) {
+    if (PROGRESS.wrong.indexOf(qid) === -1) PROGRESS.wrong.push(qid);
+    lsSave(PROGRESS);
+  }
+
+  function clearWrong(qid) {
+    var i = PROGRESS.wrong.indexOf(qid);
+    if (i >= 0) PROGRESS.wrong.splice(i, 1);
+    lsSave(PROGRESS);
+  }
+
+  // 一个知识点算「掌握」：它下面的题全部答对过至少一次
+  function topicOf(qid) {
+    if (!BANK) return null;
+    for (var i = 0; i < BANK.questions.length; i++) {
+      if (BANK.questions[i].id === qid) return BANK.questions[i].topic;
+    }
+    return null;
+  }
+
+  function tryMarkMastered(topicId) {
+    if (!BANK || !topicId) return false;
+    // 该知识点是否还有未答对的题？这里按「错题本里没有它的题」判断
+    var ids = BANK.questions
+      .filter(function (q) { return q.topic === topicId; })
+      .map(function (q) { return q.id; });
+    var clean = ids.every(function (id) { return PROGRESS.wrong.indexOf(id) === -1; });
+    if (clean && PROGRESS.mastered.indexOf(topicId) === -1) {
+      PROGRESS.mastered.push(topicId);
+      lsSave(PROGRESS);
+      renderMastery();
+      return true;
+    }
+    return false;
+  }
+
+  var mDoneEl = document.getElementById("mDone");
+  var mTotalEl = document.getElementById("mTotal");
+  var mBarEl = document.getElementById("mBar");
+
+  function renderMastery() {
+    var total = BANK ? BANK.topics.length : 0;
+    // 只统计真实存在的知识点
+    var valid = BANK
+      ? PROGRESS.mastered.filter(function (t) {
+          return BANK.topics.some(function (x) { return x.id === t; });
+        })
+      : [];
+    mDoneEl.textContent = valid.length;
+    mTotalEl.textContent = total;
+    mBarEl.style.width = total ? (valid.length / total * 100) + "%" : "0%";
+  }
+
+  document.getElementById("mReset").addEventListener("click", function () {
+    if (!confirm("清空所有进度（错题本 + 已掌握知识点）？")) return;
+    PROGRESS = { wrong: [], mastered: [] };
+    lsSave(PROGRESS);
+    renderMastery();
+    renderMeta();
+    renderQuiz();
+  });
+
+  /* ============================================================
+     十一、自测：四种抽题模式
      ============================================================ */
   var quizList = document.getElementById("quizList");
   var qDoneEl = document.getElementById("qDone");
   var qTotalEl = document.getElementById("qTotal");
   var qRightEl = document.getElementById("qRight");
+  var qWrongNEl = document.getElementById("qWrongN");
   var qBarEl = document.getElementById("qBar");
-  var quizState = [];
+  var modeSelect = document.getElementById("modeSelect");
+  var chapterSelect = document.getElementById("chapterSelect");
+  var modeHint = document.getElementById("modeHint");
+
+  var quizState = [];     // 当前这一组的答题状态
+  var quizSet = [];       // 当前这一组题目
+  var quizMeta = null;    // 当前这一组的显示信息
+
+  function shuffle(arr) {
+    // Fisher-Yates，返回新数组
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function topicName(id) {
+    if (!BANK) return "";
+    for (var i = 0; i < BANK.topics.length; i++) {
+      if (BANK.topics[i].id === id) return BANK.topics[i].name;
+    }
+    return id;
+  }
+
+  // 根据模式算出这一组题目
+  function pickQuestions() {
+    if (!BANK) return [];
+    var mode = modeSelect.value;
+    var all = BANK.questions;
+
+    if (mode === "wrong") {
+      var w = all.filter(function (q) { return PROGRESS.wrong.indexOf(q.id) !== -1; });
+      return shuffle(w);
+    }
+    if (mode === "chapter") {
+      var ch = chapterSelect.value;
+      var topicIds = BANK.topics
+        .filter(function (t) { return t.chapter === ch; })
+        .map(function (t) { return t.id; });
+      var list = all.filter(function (q) { return topicIds.indexOf(q.topic) !== -1; });
+      return shuffle(list);
+    }
+    if (mode === "all") {
+      return shuffle(all);
+    }
+    // 默认：随机 10 题
+    return shuffle(all).slice(0, Math.min(10, all.length));
+  }
+
+  function renderMeta() {
+    var mode = modeSelect.value;
+    chapterSelect.style.display = (mode === "chapter") ? "" : "none";
+    qWrongNEl.textContent = PROGRESS.wrong.length;
+    renderMastery();
+
+    if (mode === "wrong") {
+      modeHint.textContent = PROGRESS.wrong.length
+        ? "错题本里有 " + PROGRESS.wrong.length + " 道"
+        : "错题本是空的——先在别的模式里做错几道";
+    } else if (mode === "chapter") {
+      modeHint.textContent = "";
+    } else if (mode === "all") {
+      modeHint.textContent = "共 " + (BANK ? BANK.questions.length : 0) + " 道";
+    } else {
+      modeHint.textContent = "";
+    }
+  }
+
+  function startQuiz() {
+    quizSet = pickQuestions();
+    quizState = quizSet.map(function () { return { answered: false, right: false, picked: -1 }; });
+    renderQuiz();
+  }
 
   function renderQuiz() {
     quizList.innerHTML = "";
-    quizState = QUIZ.map(function () { return { answered: false, right: false }; });
-    qTotalEl.textContent = QUIZ.length;
+    qTotalEl.textContent = quizSet.length;
     updateScore();
 
-    QUIZ.forEach(function (item, qi) {
+    if (quizSet.length === 0) {
+      var em = document.createElement("div");
+      em.className = "empty-big";
+      if (modeSelect.value === "wrong") {
+        em.innerHTML = "错题本还是空的。<br>先去「随机 10 题」做几道，答错的会自动进这里。";
+      } else if (modeSelect.value === "chapter") {
+        em.innerHTML = "这个章节暂时没有题目。<br>换一个章节，或在 <code>data/questions.json</code> 里补几道。";
+      } else {
+        em.innerHTML = "没有可抽的题目。";
+      }
+      quizList.appendChild(em);
+      return;
+    }
+
+    quizSet.forEach(function (item, qi) {
       var box = document.createElement("div");
       box.className = "qbox";
 
       var num = document.createElement("div");
       num.className = "qnum";
-      num.textContent = "第 " + (qi + 1) + " 题";
+      num.innerHTML = "第 " + (qi + 1) + " 题" +
+        '<span class="tag d' + item.difficulty + '">难度 ' + item.difficulty + "</span>" +
+        '<span class="tag">' + esc(topicName(item.topic)) + "</span>";
 
       var qtext = document.createElement("div");
       qtext.className = "qtext";
@@ -1015,25 +1325,35 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
 
       var explain = document.createElement("div");
       explain.className = "explain";
-      explain.innerHTML = "<b>解析：</b>" + item.why;
+      explain.innerHTML = "<b>解析：</b>" + item.explain;
 
       var btns = [];
-      item.opts.forEach(function (text, oi) {
+      item.options.forEach(function (text, oi) {
         var b = document.createElement("button");
         b.className = "opt";
         b.textContent = String.fromCharCode(65 + oi) + ". " + text;
         b.addEventListener("click", function () {
           if (quizState[qi].answered) return;
+          var right = (oi === item.answer);
           quizState[qi].answered = true;
-          quizState[qi].right = (oi === item.ans);
+          quizState[qi].right = right;
+          quizState[qi].picked = oi;
 
           btns.forEach(function (x, xi) {
             x.disabled = true;
-            if (xi === item.ans) x.classList.add("right");
+            if (xi === item.answer) x.classList.add("right");
           });
-          if (oi !== item.ans) b.classList.add("wrong");
+          if (!right) b.classList.add("wrong");
+
+          if (right) {
+            clearWrong(item.id);
+            tryMarkMastered(item.topic);
+          } else {
+            markWrong(item.id);
+          }
 
           explain.classList.add("show");
+          renderMeta();
           updateScore();
         });
         btns.push(b);
@@ -1053,10 +1373,20 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
     var right = quizState.filter(function (s) { return s.right; }).length;
     qDoneEl.textContent = done;
     qRightEl.textContent = right;
-    qBarEl.style.width = (done / QUIZ.length * 100) + "%";
+    qBarEl.style.width = quizSet.length ? (done / quizSet.length * 100) + "%" : "0%";
   }
 
-  document.getElementById("qReset").addEventListener("click", renderQuiz);
+  document.getElementById("qStart").addEventListener("click", startQuiz);
+  document.getElementById("qReset").addEventListener("click", function () {
+    // 重做本组：状态清空，但不改动错题本
+    quizState = quizSet.map(function () { return { answered: false, right: false, picked: -1 }; });
+    renderQuiz();
+  });
+
+  modeSelect.addEventListener("change", function () {
+    renderMeta();
+    startQuiz();
+  });
 
   /* ============================================================
      十一、链表演示
@@ -1172,8 +1502,100 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   var codeTabs = document.getElementById("codeTabs");
   var codeView = document.getElementById("codeView");
 
+  var currentCodeIdx = 0;
+
+  // 把一段 C 源码包装成能直接在 Compiler Explorer 打开的链接。
+  // 官方做法：GET https://godbolt.org/clientstate/<base64(JSON 状态)>
+  // 状态里指定 language / source / compiler / 编译参数。
+  function godboltUrl(code) {
+    var state = {
+      sessions: [{
+        id: 1,
+        language: "c",
+        source: code,
+        compilers: [{
+          id: "cg162",                                    // x86-64 gcc 16.2
+          options: { userArguments: "-Wall -Wextra -std=c11", filters: {} }
+        }]
+      }]
+    };
+    var json = JSON.stringify(state);
+    // 先按 UTF-8 转字节再做 base64，避免中文注释让 btoa 抛异常
+    var bytes = new TextEncoder().encode(json);
+    var bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    var b64 = btoa(bin).replace(/=+$/, "");   // 去掉尾部 =，URL 更短且服务端接受
+    return "https://godbolt.org/clientstate/" + encodeURIComponent(b64);
+  }
+
+  function copyText(text, btn, doneLabel) {
+    var old = btn.textContent;
+    function ok() {
+      btn.textContent = doneLabel || "已复制";
+      btn.classList.add("copied");
+      setTimeout(function () {
+        btn.textContent = old;
+        btn.classList.remove("copied");
+      }, 1200);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(function () {
+        fallbackCopy(text, ok, btn);
+      });
+    } else {
+      fallbackCopy(text, ok, btn);
+    }
+  }
+
+  // 老浏览器 / 非 https 下的兜底：用临时 textarea + execCommand
+  function fallbackCopy(text, ok, btn) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      ok();
+    } catch (e) {
+      btn.textContent = "复制失败，请手动选";
+      setTimeout(function () { btn.textContent = "复制代码"; }, 1600);
+    }
+  }
+
+  function renderCodeOps(code) {
+    var wrap = document.getElementById("codeOps");
+    wrap.innerHTML = "";
+
+    var btnCopy = document.createElement("button");
+    btnCopy.className = "btn";
+    btnCopy.textContent = "复制代码";
+    btnCopy.addEventListener("click", function () { copyText(code, btnCopy); });
+    wrap.appendChild(btnCopy);
+
+    var link = document.createElement("a");
+    link.className = "btn";
+    link.textContent = "在 Compiler Explorer 打开 ↗";
+    link.href = godboltUrl(code);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = "在新标签页用 gcc 16.2 -Wall -Wextra -std=c11 编译这段代码";
+    wrap.appendChild(link);
+
+    var note = document.createElement("span");
+    note.className = "copied";
+    note.style.color = "var(--muted)";
+    note.textContent = "（Godbolt 里可直接看汇编和警告）";
+    wrap.appendChild(note);
+  }
+
   function showCode(idx) {
-    codeView.innerHTML = '<pre><code>' + esc(CODE_FILES[idx].code) + "</code></pre>";
+    currentCodeIdx = idx;
+    var code = CODE_FILES[idx].code;
+    codeView.innerHTML = '<pre><code>' + esc(code) + "</code></pre>";
+    renderCodeOps(code);
     Array.prototype.forEach.call(codeTabs.children, function (b, i) {
       b.className = "btn" + (i === idx ? "" : " ghost");
     });
@@ -1414,12 +1836,246 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   })();
 
   /* ============================================================
-     十四、启动
+     十四、全站搜索（纯 indexOf）
+     索引来自：知识点名、题干、解析、代码注释、易错点标题
      ============================================================ */
-  renderQuiz();
+  var searchInput = document.getElementById("searchInput");
+  var searchClear = document.getElementById("searchClear");
+  var searchHits = document.getElementById("searchHits");
+
+  // 把代码里的 // 与 /* */ 注释抽出来，用于搜索
+  function commentsOf(code) {
+    var out = [];
+    var m;
+    var re1 = /\/\/([^\n]*)/g;
+    while ((m = re1.exec(code)) !== null) out.push(m[1]);
+    var re2 = /\/\*([\s\S]*?)\*\//g;
+    while ((m = re2.exec(code)) !== null) out.push(m[1]);
+    return out.join(" · ");
+  }
+
+  var SEARCH_INDEX = null;
+
+  function buildSearchIndex() {
+    if (SEARCH_INDEX) return SEARCH_INDEX;
+    var idx = [];
+
+    // 知识点
+    if (BANK) {
+      BANK.topics.forEach(function (t) {
+        idx.push({
+          kind: "知识点",
+          title: t.name,
+          where: t.chapter,
+          text: t.name + " " + t.chapter,
+          panel: "quiz"
+        });
+      });
+      // 题目
+      BANK.questions.forEach(function (q) {
+        idx.push({
+          kind: "题目",
+          title: q.q.replace(/<[^>]+>/g, "").slice(0, 60),
+          where: topicName(q.topic),
+          text: q.q.replace(/<[^>]+>/g, "") + " " + (q.explain || "").replace(/<[^>]+>/g, "") +
+                " " + q.options.join(" "),
+          panel: "quiz"
+        });
+      });
+    }
+
+    // 易错点
+    PITFALLS.forEach(function (p) {
+      idx.push({
+        kind: "易错点",
+        title: p.title,
+        where: "指针与内存",
+        text: p.title + " " + (p.why || "").replace(/<[^>]+>/g, "") + " " + p.bad + " " + p.good,
+        panel: "pitfalls"
+      });
+    });
+
+    // 核心代码（含注释）
+    CODE_FILES.forEach(function (f, i) {
+      idx.push({
+        kind: "代码",
+        title: f.label + " 的完整实现",
+        where: "核心代码",
+        text: f.label + " " + f.code + " " + commentsOf(f.code),
+        panel: "codes",
+        codeIdx: i
+      });
+    });
+
+    // 教材 / 数据结构章节
+    BOOK.forEach(function (b) {
+      idx.push({
+        kind: "C 教材",
+        title: "第 " + b.ch + " 章 " + b.title,
+        where: "p." + b.pages,
+        text: b.title + " " + b.points,
+        panel: "book"
+      });
+    });
+    DS_CHAPTERS.forEach(function (b) {
+      idx.push({
+        kind: "数据结构",
+        title: "第 " + b.ch + " 章 " + b.title,
+        where: "p." + b.pages,
+        text: b.title + " " + b.points,
+        panel: "ds"
+      });
+    });
+
+    SEARCH_INDEX = idx;
+    return idx;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // 把命中的关键词用 <mark> 包起来（先转义再高亮，避免破坏 HTML）
+  function highlight(raw, kw) {
+    var safe = escapeHtml(raw);
+    if (!kw) return safe;
+    var lower = safe.toLowerCase();
+    var k = kw.toLowerCase();
+    var out = "";
+    var pos = 0;
+    while (true) {
+      var at = lower.indexOf(k, pos);
+      if (at < 0) { out += safe.slice(pos); break; }
+      out += safe.slice(pos, at) + "<mark>" + safe.slice(at, at + k.length) + "</mark>";
+      pos = at + k.length;
+    }
+    return out;
+  }
+
+  function switchTab(panelName) {
+    var t = document.querySelector('.tab[data-panel="' + panelName + '"]');
+    if (t) t.click();
+  }
+
+  function runSearch(raw) {
+    var kw = String(raw || "").trim();
+    searchClear.style.display = kw ? "" : "none";
+
+    if (kw.length < 1) {
+      searchHits.innerHTML = "";
+      return;
+    }
+
+    var idx = buildSearchIndex();
+    var lower = kw.toLowerCase();
+    var hits = [];
+    for (var i = 0; i < idx.length; i++) {
+      var it = idx[i];
+      var pos = it.text.toLowerCase().indexOf(lower);
+      if (pos >= 0) hits.push({ item: it, pos: pos });
+      if (hits.length >= 30) break;
+    }
+
+    if (hits.length === 0) {
+      searchHits.innerHTML = '<div class="hits"><div class="hit" style="cursor:default">' +
+        "没有匹配「" + escapeHtml(kw) + "」。试试更短的词，比如 <b>指针</b>、<b>队列</b>、<b>排序</b>。" +
+        "</div></div>";
+      return;
+    }
+
+    var box = document.createElement("div");
+    box.className = "hits";
+    hits.forEach(function (h) {
+      var row = document.createElement("div");
+      row.className = "hit";
+      // 命中位置附近的上下文片段
+      var t = h.item.text;
+      var from = Math.max(0, h.pos - 26);
+      var snippet = (from > 0 ? "…" : "") + t.slice(from, Math.min(t.length, h.pos + 54)) + "…";
+      row.innerHTML =
+        '<span class="kind">' + escapeHtml(h.item.kind) + "</span>" +
+        "<b>" + highlight(h.item.title, kw) + "</b>" +
+        ' <span class="where">' + escapeHtml(h.item.where || "") + "</span><br>" +
+        '<span class="where">' + highlight(snippet, kw) + "</span>";
+      row.addEventListener("click", function () {
+        switchTab(h.item.panel);
+        if (h.item.panel === "codes" && typeof h.item.codeIdx === "number") {
+          showCode(h.item.codeIdx);
+        }
+        searchHits.innerHTML = "";
+        searchInput.value = "";
+        searchClear.style.display = "none";
+      });
+      box.appendChild(row);
+    });
+    searchHits.innerHTML = "";
+    searchHits.appendChild(box);
+  }
+
+  var searchTimer = null;
+  searchInput.addEventListener("input", function () {
+    // 简单的去抖，避免每敲一个字都全量扫一遍
+    if (searchTimer) clearTimeout(searchTimer);
+    var v = searchInput.value;
+    searchTimer = setTimeout(function () { runSearch(v); }, 120);
+  });
+  searchInput.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      searchInput.value = "";
+      searchHits.innerHTML = "";
+      searchClear.style.display = "none";
+    }
+  });
+  searchClear.addEventListener("click", function () {
+    searchInput.value = "";
+    searchHits.innerHTML = "";
+    searchClear.style.display = "none";
+    searchInput.focus();
+  });
+
+  /* ============================================================
+     十五、启动
+     ============================================================ */
   renderNodes(-1, "");
   showCode(0);
   loadKmp("abaabcaba");
+  renderMastery();
+
+  // 章节目录装进「按章节抽题」的下拉框
+  // 先给一个占位，等题库加载完再填
+  chapterSelect.innerHTML = "";
+
+  loadBank().then(function (d) {
+    // 章节下拉：只列出真正有题的章节
+    var topicChapter = {};
+    d.topics.forEach(function (t) { topicChapter[t.id] = t.chapter; });
+    var withQ = {};
+    d.questions.forEach(function (q) {
+      var ch = topicChapter[q.topic];
+      if (ch) withQ[ch] = true;
+    });
+    chapterSelect.innerHTML = "";
+    d.meta.chapters.forEach(function (ch) {
+      if (!withQ[ch]) return;
+      var o = document.createElement("option");
+      o.value = ch;
+      o.textContent = ch;
+      chapterSelect.appendChild(o);
+    });
+
+    renderMastery();
+    renderMeta();
+    startQuiz();
+    // 题库就绪后才建搜索索引，保证能搜到题
+    SEARCH_INDEX = null;
+  }).catch(function (e) {
+    quizList.innerHTML = '<div class="empty-big">' +
+      "题库加载失败：" + escapeHtml(e.message) + "<br>" +
+      "本地直接双击打开 index.html 时，浏览器会禁止 fetch 读本地 JSON（file:// 限制）。<br>" +
+      "解决办法：用 <code>npx serve</code> 之类起个本地服务器，或直接访问线上版本。" +
+      "</div>";
+    mTotalEl.textContent = "0";
+  });
 })();
 </script>
 </body>
