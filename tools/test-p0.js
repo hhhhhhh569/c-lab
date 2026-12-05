@@ -252,5 +252,16 @@ const ansDist = {};
 bank.questions.forEach(q => { ansDist[q.answer] = (ansDist[q.answer] || 0) + 1; });
 eq("答案四个位置各 12 道", ansDist, { "0": 12, "1": 12, "2": 12, "3": 12 });
 
+/* ---------- 16. 页面内联的题库 = data/questions.json ---------- */
+// 构建期内联后，这两者必须完全一致，否则「改了 JSON 忘了构建」会静默上线旧题
+const inlined = (() => {
+  const mm = js.match(/var BANK = (\{[\s\S]*?\});\s*\n/);
+  return mm ? JSON.parse(mm[1]) : null;
+})();
+ok("index.html 内有内联题库", inlined !== null);
+if (inlined) {
+  eq("内联题库与 data/questions.json 完全一致", inlined, bank);
+}
+
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);
 process.exit(fail === 0 ? 0 : 1);
