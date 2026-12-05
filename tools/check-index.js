@@ -1,4 +1,4 @@
-// 校验 index.html：JS 语法、DOM 引用、自测题答案索引、教材章节数据
+// 校验 index.html：JS 语法、DOM 引用、自测题、教材章节、数据结构章节、排序表
 // 用法：node tools/check-index.js
 const fs = require("fs");
 const path = require("path");
@@ -60,38 +60,73 @@ if (!pitMatch) {
   }
 }
 
-/* ---------- 4. BOOK 章节数据 ---------- */
-const bookMatch = m[1].match(/var BOOK = (\[[\s\S]*?\n  \]);/);
-if (!bookMatch) {
-  bad("cannot locate BOOK array");
+/* ---------- 4. BOOK（C 教材） ---------- */
+function checkChapters(varName, expectCount, label) {
+  const mm2 = m[1].match(new RegExp("var " + varName + " = (\\[[\\s\\S]*?\\n  \\]);"));
+  if (!mm2) { bad("cannot locate " + varName); return; }
+  let B;
+  try {
+    B = new Function("return " + mm2[1])();
+  } catch (e) {
+    bad(varName + " eval error: " + e.message);
+    return;
+  }
+  console.log("OK  " + varName + " parsed, " + B.length + " chapters");
+  if (B.length !== expectCount) bad(label + " 应为 " + expectCount + " 章，实际 " + B.length);
+  B.forEach((b, i) => {
+    if (b.ch !== i + 1) bad(label + " 第 " + (i + 1) + " 章序号错位: " + b.ch);
+    ["title", "pages", "points"].forEach(k => {
+      if (!b[k]) bad(label + " 第 " + b.ch + " 章缺 " + k);
+    });
+    if (typeof b.star !== "boolean") bad(label + " 第 " + b.ch + " 章 star 非布尔");
+  });
+  // 页码必须递增且不重叠
+  let prevEnd = 0;
+  B.forEach(b => {
+    const p = b.pages.match(/^(\d+)[–-](\d+)$/);
+    if (!p) { bad(label + " 第 " + b.ch + " 章页码格式异常: " + b.pages); return; }
+    const start = Number(p[1]);
+    const end = Number(p[2]);
+    if (start < prevEnd) bad(label + " 第 " + b.ch + " 章起始页 " + start + " 小于上一章结束页 " + prevEnd);
+    if (end < start) bad(label + " 第 " + b.ch + " 章页码倒置: " + b.pages);
+    prevEnd = end;
+  });
+}
+checkChapters("BOOK", 10, "C 教材");
+checkChapters("DS_CHAPTERS", 8, "数据结构");
+
+/* ---------- 5. 排序对比表 ---------- */
+const rowMatch = m[1].match(/var SORT_ROWS = (\[[\s\S]*?\n  \]);/);
+if (!rowMatch) {
+  bad("cannot locate SORT_ROWS");
 } else {
   try {
-    const B = new Function("return " + bookMatch[1])();
-    console.log("OK  BOOK parsed, " + B.length + " chapters");
-    if (B.length !== 10) bad("教材应为 10 章，实际 " + B.length);
-    B.forEach((b, i) => {
-      const expectCh = i + 1;
-      if (b.ch !== expectCh) bad("第 " + expectCh + " 章序号错位: " + b.ch);
-      ["title", "pages", "points"].forEach(k => {
-        if (!b[k]) bad("第 " + b.ch + " 章缺 " + k);
-      });
-      if (typeof b.star !== "boolean") bad("第 " + b.ch + " 章 star 非布尔");
+    const R = new Function("return " + rowMatch[1])();
+    console.log("OK  SORT_ROWS parsed, " + R.length + " algorithms");
+    if (R.length !== 8) bad("排序算法应为 8 个，实际 " + R.length);
+    R.forEach((row, i) => {
+      if (row.length !== 7) bad("第 " + (i + 1) + " 行应有 7 列，实际 " + row.length);
+      const stability = row[5];
+      if (stability !== "稳定" && stability !== "不稳定") {
+        bad("第 " + (i + 1) + " 行稳定性取值异常: " + stability);
+      }
     });
-    // 页码必须递增，避免抄错
-    let prevEnd = 0;
-    B.forEach(b => {
-      const mm2 = b.pages.match(/^(\d+)[–-](\d+)$/);
-      if (!mm2) { bad("第 " + b.ch + " 章页码格式异常: " + b.pages); return; }
-      const start = Number(mm2[1]);
-      if (start < prevEnd) bad("第 " + b.ch + " 章起始页 " + start + " 小于上一章结束页 " + prevEnd);
-      prevEnd = Number(mm2[2]);
-    });
+    // 稳定的必须正好是 插入/冒泡/归并/基数 四个
+    const stableNames = R.filter(r => r[5] === "稳定").map(r => r[0]);
+    console.log("OK  stable algorithms: " + stableNames.join(", "));
+    if (stableNames.length !== 4) bad("稳定排序应正好 4 个，实际 " + stableNames.length);
+    // 平均 O(n log n) 里稳定的只有归并
+    const nlogn = R.filter(r => typeof r[2] === "string" && r[2].indexOf("n log n") !== -1);
+    const nlognStable = nlogn.filter(r => r[5] === "稳定");
+    if (nlognStable.length !== 1 || nlognStable[0][0].indexOf("归并") === -1) {
+      bad("平均 O(n log n) 中稳定的应只有归并，实际: " + nlognStable.map(r => r[0]).join(","));
+    }
   } catch (e) {
-    bad("BOOK eval error: " + e.message);
+    bad("SORT_ROWS eval error: " + e.message);
   }
 }
 
-/* ---------- 5. DOM id ---------- */
+/* ---------- 6. DOM id ---------- */
 const ids = new Set();
 let mm;
 const idRe = /\sid="([^"]+)"/g;
@@ -106,7 +141,7 @@ usedIds.forEach(id => {
 });
 console.log("OK  DOM ids: used " + usedIds.size + ", all resolved");
 
-/* ---------- 6. 页签映射 ---------- */
+/* ---------- 7. 页签映射 ---------- */
 const panelRe = /data-panel="([^"]+)"/g;
 const panels = [];
 while ((mm = panelRe.exec(html)) !== null) panels.push(mm[1]);
@@ -115,7 +150,14 @@ panels.forEach(p => {
 });
 console.log("OK  tabs: " + panels.length + " panels mapped");
 
-/* ---------- 7. CODE_FILES 括号配平 ---------- */
+/* ---------- 8. 标签闭合粗检 ---------- */
+["section", "div", "table", "script", "style"].forEach(tag => {
+  const open = (html.match(new RegExp("<" + tag + "[\\s>]", "g")) || []).length;
+  const close = (html.match(new RegExp("</" + tag + ">", "g")) || []).length;
+  if (open !== close) bad("<" + tag + "> 开闭不配对: " + open + " 开 / " + close + " 闭");
+});
+
+/* ---------- 9. CODE_FILES 括号配平 ---------- */
 function stripLiterals(src) {
   return src
     .replace(/\/\/[^\n]*/g, "")
