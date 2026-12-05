@@ -1,8 +1,10 @@
 #!/bin/bash
 # 一次性校验全部内容：
 #   1) c-src 下五个 C 文件编译并运行，断言必须通过
-#   2) index.html 结构与数据校验
-#   3) KMP 算法对拍
+#   2) data/questions.json 题库结构与分布
+#   3) index.html 结构与模块完整性
+#   4) 练习闭环（抽题/错题本/掌握度/搜索/Godbolt）逻辑对拍
+#   5) KMP 算法对拍
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT/c-src" || exit 1
@@ -28,8 +30,16 @@ if [ "$FAIL" -eq 0 ]; then echo "ALL C FILES PASS"; else echo "SOME C TESTS FAIL
 cd "$ROOT" || exit 1
 
 echo ""
+echo "===== 题库 questions.json ====="
+if node tools/check-questions.js; then echo "[OK] check-questions"; else echo "[FAIL] check-questions"; FAIL=1; fi
+
+echo ""
 echo "===== index.html 结构 ====="
 if node tools/check-index.js; then echo "[OK] check-index"; else echo "[FAIL] check-index"; FAIL=1; fi
+
+echo ""
+echo "===== 练习闭环 ====="
+if node tools/test-p0.js; then echo "[OK] test-p0"; else echo "[FAIL] test-p0"; FAIL=1; fi
 
 echo ""
 echo "===== KMP 对拍 ====="
