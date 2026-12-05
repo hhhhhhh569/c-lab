@@ -1,5 +1,6 @@
 #!/bin/bash
 # 一次性校验全部内容：
+#   0) 构建一致性：index.html 必须等于「模板 + 题库」的重建结果
 #   1) c-src 下五个 C 文件编译并运行，断言必须通过
 #   2) data/questions.json 题库结构与分布
 #   3) index.html 结构与模块完整性
@@ -7,6 +8,13 @@
 #   5) KMP 算法对拍
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT" || exit 1
+
+FAIL=0
+
+echo "===== 构建一致性 ====="
+if node tools/build.js --check; then echo "[OK] build"; else echo "[FAIL] build"; FAIL=1; fi
+
 cd "$ROOT/c-src" || exit 1
 
 FAIL=0
