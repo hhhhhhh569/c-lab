@@ -305,13 +305,43 @@
     line-height: 1.8;
   }
   .hidden { display: none !important; }
+
+  /* ---------- 对比表 ---------- */
+  .cmp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .cmp-table th, .cmp-table td {
+    border: 1px solid var(--line);
+    padding: 9px 12px;
+    text-align: center;
+  }
+  .cmp-table thead th {
+    background: var(--panel2);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .cmp-table thead th:first-child,
+  .cmp-table tbody td:first-child {
+    text-align: left;
+    font-weight: 600;
+  }
+  .cmp-table tbody td { color: #c4cbd9; }
+  .cmp-table tbody tr:hover td { background: #1a1f29; }
+  .cmp-table td.na { color: var(--muted); background: #12161e; }
+  .cmp-table td.stable { color: var(--ok); }
+  .cmp-table td.unstable { color: var(--warn); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>C Lab · C 语言与数据结构练习台</h1>
-    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + 教材章节脉络。仓库 <code>c-src/</code> 下四个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
+    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + C 教材脉络 + 数据结构八章。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
   </header>
 
   <nav class="tabs">
@@ -319,7 +349,8 @@
     <button class="tab" data-panel="quiz">自测</button>
     <button class="tab" data-panel="list">链表演示</button>
     <button class="tab" data-panel="codes">核心代码</button>
-    <button class="tab" data-panel="book">教材对照</button>
+    <button class="tab" data-panel="book">C 教材</button>
+    <button class="tab" data-panel="ds">数据结构</button>
   </nav>
 
   <!-- ============ 面板 1：易错点 ============ -->
@@ -452,10 +483,43 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
     </div>
   </section>
 
+  <!-- ============ 面板 6：数据结构（王道考研复习指导脉络） ============ -->
+  <section id="panel-ds" class="hidden">
+    <div class="card">
+      <h2>数据结构八章脉络</h2>
+      <p class="hint">
+        参照王道论坛《数据结构考研复习指导》（2027 版）的章节编排整理的八章骨架，标了 <b>★</b> 的是考研高频章节。
+        点开看每章的核心考点。
+      </p>
+      <div id="dsList"></div>
+    </div>
+
+    <div class="card">
+      <h2>八种内部排序算法对比</h2>
+      <p class="hint">
+        这张表是数据结构里最常考的一张表。灰底表示该格在教材里没有精确值（希尔排序取决于增量序列）。
+      </p>
+      <div style="overflow-x:auto">
+        <table class="cmp-table" id="sortTable"></table>
+      </div>
+      <p class="why" style="margin-top:14px">
+        <b>怎么记</b>：先记「不稳定」的四个——<b>简单选择、快速、希尔、堆</b>，剩下就都是稳定的。
+        再记「平均 O(n log n) 里只有归并稳定」。至于空间，只有<b>归并 O(n)</b>、<b>快排平均 O(log n)</b>，其余全是 O(1)。
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>二叉树必须记住的几个数</h2>
+      <p class="hint">这些是选择题的高频计算点，来源是王道第 5 章「二叉树的概念」一节。</p>
+      <div id="treeFacts"></div>
+    </div>
+  </section>
+
   <footer>
-    纯前端 · 零依赖 · c-src 四个文件经 gcc 16.2.0 编译验证<br>
+    纯前端 · 零依赖 · c-src 五个文件经 gcc 16.2.0 编译验证<br>
     「自测」题的解析偏向解释「为什么」，而不是只给答案<br>
-    章节脉络与页码引自谭浩强《C程序设计（第五版）》（清华大学出版社，2017）
+    C 部分章节引自谭浩强《C程序设计（第五版）》；数据结构脉络参照王道《数据结构考研复习指导》<br>
+    两本书的版权均归原作者与出版方，本仓库只引章节结构与知识点，不转载正文
   </footer>
 </div>
 
@@ -620,7 +684,8 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
     quiz: document.getElementById("panel-quiz"),
     list: document.getElementById("panel-list"),
     codes: document.getElementById("panel-codes"),
-    book: document.getElementById("panel-book")
+    book: document.getElementById("panel-book"),
+    ds: document.getElementById("panel-ds")
   };
 
   tabs.forEach(function (t) {
@@ -683,7 +748,132 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   });
 
   /* ============================================================
-     六、渲染易错点
+     六、数据结构八章（参照王道《数据结构考研复习指导》）
+     ============================================================ */
+  var DS_CHAPTERS = [
+    { ch: 1, title: "绪论", pages: "1–12", star: false,
+      points: "数据结构三要素（逻辑结构、存储结构、数据运算）、算法的五个特性、时间复杂度与空间复杂度的分析方法。常考：给一段循环代码求复杂度。" },
+    { ch: 2, title: "线性表", pages: "13–62", star: true,
+      points: "顺序表 vs 链表的取舍、单链表头插尾插、双链表、循环链表、静态链表。重点：在给定结点前插入、链表逆置、找中间结点这类「不用额外空间」的题。" },
+    { ch: 3, title: "栈、队列和数组", pages: "63–108", star: true,
+      points: "顺序栈与链栈、循环队列判空判满（牺牲一个单元）、栈在括号匹配和表达式求值中的应用、特殊矩阵的压缩存储与下标换算。" },
+    { ch: 4, title: "串", pages: "109–123", star: false,
+      points: "串的存储结构、朴素模式匹配、KMP 的 next 数组与 nextval 数组求法。KMP 的 next 数组手算几乎是每年必考的小题。" },
+    { ch: 5, title: "树与二叉树", pages: "124–193", star: true,
+      points: "二叉树五个性质、满二叉树与完全二叉树的编号规律、四种遍历（先/中/后/层）、由两种遍历序列还原二叉树、线索二叉树、哈夫曼树与编码、并查集。" },
+    { ch: 6, title: "图", pages: "194–263", star: true,
+      points: "邻接矩阵与邻接表的空间代价、BFS/DFS 的复杂度、最小生成树（Prim 与 Kruskal 的适用场景）、最短路径（Dijkstra 不能有负权、Floyd）、拓扑排序与关键路径。" },
+    { ch: 7, title: "查找", pages: "264–330", star: true,
+      points: "顺序查找、折半查找的判定树与平均查找长度、分块查找、二叉排序树、平衡二叉树（AVL 的四种旋转）、B 树与 B+ 树的区别、散列表的冲突处理与装填因子。" },
+    { ch: 8, title: "排序", pages: "331–392", star: true,
+      points: "插入类（直接插入、折半插入、希尔）、交换类（冒泡、快速）、选择类（简单选择、堆）、归并、基数排序。必考：八种算法的时空复杂度与稳定性对比、给中间结果判断是哪种排序。" }
+  ];
+
+  var dsList = document.getElementById("dsList");
+  DS_CHAPTERS.forEach(function (b) {
+    var row = document.createElement("div");
+    row.className = "pit";
+
+    var head = document.createElement("div");
+    head.className = "pit-head";
+    head.innerHTML =
+      '<span><span class="idx">' + (b.star ? "★" : "&nbsp;") + "</span>第 " + b.ch + " 章　" + b.title + "</span>" +
+      '<span style="color:var(--muted);font-weight:400;font-size:12px">p.' + b.pages + " ▾</span>";
+    head.addEventListener("click", function () { row.classList.toggle("open"); });
+
+    var body = document.createElement("div");
+    body.className = "pit-body";
+    body.innerHTML = '<p class="why">' + b.points + "</p>";
+
+    row.appendChild(head);
+    row.appendChild(body);
+    dsList.appendChild(row);
+  });
+
+  /* ============================================================
+     七、八种内部排序算法对比表
+     ============================================================ */
+  // 每行：[名称, 最好, 平均, 最坏, 空间, 稳定性, 是否适用于链式存储]
+  var SORT_ROWS = [
+    ["直接插入排序", "O(n)", "O(n²)", "O(n²)", "O(1)", "稳定", "是"],
+    ["冒泡排序", "O(n)", "O(n²)", "O(n²)", "O(1)", "稳定", "是"],
+    ["简单选择排序", "O(n²)", "O(n²)", "O(n²)", "O(1)", "不稳定", "是"],
+    ["希尔排序", null, null, null, "O(1)", "不稳定", "否"],
+    ["快速排序", "O(n log n)", "O(n log n)", "O(n²)", "O(log n)", "不稳定", "否"],
+    ["堆排序", "O(n log n)", "O(n log n)", "O(n log n)", "O(1)", "不稳定", "否"],
+    ["2 路归并排序", "O(n log n)", "O(n log n)", "O(n log n)", "O(n)", "稳定", "是"],
+    ["基数排序", "O(d(n+r))", "O(d(n+r))", "O(d(n+r))", "O(r)", "稳定", "是"]
+  ];
+
+  var sortTable = document.getElementById("sortTable");
+  (function buildSortTable() {
+    var thead = document.createElement("thead");
+    var hr = document.createElement("tr");
+    ["算法", "最好", "平均", "最坏", "空间", "稳定性", "链式存储"].forEach(function (t) {
+      var th = document.createElement("th");
+      th.textContent = t;
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    sortTable.appendChild(thead);
+
+    var tbody = document.createElement("tbody");
+    SORT_ROWS.forEach(function (row) {
+      var tr = document.createElement("tr");
+      row.forEach(function (cell, ci) {
+        var td = document.createElement("td");
+        if (cell === null) {
+          td.className = "na";
+          td.textContent = "—";
+          td.title = "希尔排序的时间复杂度取决于增量序列，无精确表达式";
+        } else if (ci === 5) {
+          td.className = row[5] === "稳定" ? "stable" : "unstable";
+          td.textContent = cell;
+        } else {
+          td.textContent = cell;
+        }
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    sortTable.appendChild(tbody);
+  })();
+
+  /* ============================================================
+     八、二叉树的几个必记数
+     ============================================================ */
+  var TREE_FACTS = [
+    { k: "非空二叉树第 i 层最多结点数", v: "2^(i-1)" },
+    { k: "高度为 h 的二叉树最多结点数", v: "2^h − 1（即满二叉树）" },
+    { k: "n 个结点的完全二叉树高度", v: "⌊log₂n⌋ + 1" },
+    { k: "叶子数 n₀ 与度为 2 的结点数 n₂", v: "n₀ = n₂ + 1" },
+    { k: "编号 i 的左孩子 / 右孩子 / 双亲", v: "2i / 2i+1 / ⌊i/2⌋" },
+    { k: "完全二叉树最后一个非叶结点编号", v: "⌊n/2⌋" }
+  ];
+
+  var treeFacts = document.getElementById("treeFacts");
+  (function buildTreeFacts() {
+    var table = document.createElement("table");
+    table.className = "cmp-table";
+    var tb = document.createElement("tbody");
+    TREE_FACTS.forEach(function (f) {
+      var tr = document.createElement("tr");
+      var td1 = document.createElement("td");
+      td1.textContent = f.k;
+      var td2 = document.createElement("td");
+      td2.textContent = f.v;
+      td2.style.fontFamily = '"Cascadia Code", Consolas, monospace';
+      td2.style.color = "#9ecbff";
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    treeFacts.appendChild(table);
+  })();
+
+  /* ============================================================
+     九、渲染易错点
      ============================================================ */
   function esc(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -714,7 +904,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   });
 
   /* ============================================================
-     七、自测
+     十、自测
      ============================================================ */
   var quizList = document.getElementById("quizList");
   var qDoneEl = document.getElementById("qDone");
@@ -790,7 +980,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   document.getElementById("qReset").addEventListener("click", renderQuiz);
 
   /* ============================================================
-     八、链表演示
+     十一、链表演示
      ============================================================ */
   var nodeRow = document.getElementById("nodeRow");
   var listLog = document.getElementById("listLog");
@@ -898,7 +1088,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   });
 
   /* ============================================================
-     九、核心代码渲染
+     十二、核心代码渲染
      ============================================================ */
   var codeTabs = document.getElementById("codeTabs");
   var codeView = document.getElementById("codeView");
@@ -919,7 +1109,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   });
 
   /* ============================================================
-     十、启动
+     十三、启动
      ============================================================ */
   renderQuiz();
   renderNodes(-1, "");
