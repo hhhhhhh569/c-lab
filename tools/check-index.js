@@ -157,6 +157,17 @@ console.log("OK  tabs: " + panels.length + " panels mapped");
   if (open !== close) bad("<" + tag + "> 开闭不配对: " + open + " 开 / " + close + " 闭");
 });
 
+/* ---------- 8.5 KMP 模块结构 ---------- */
+["longestBorder", "buildKmp", "loadKmp", "renderKmp"].forEach(fn => {
+  if (m[1].indexOf("function " + fn) === -1) bad("index.html 缺少 KMP 函数 " + fn);
+});
+["kmpInput", "kmpLoad", "kmpPrev", "kmpNext", "kmpAll", "kmpChars", "kmpTable", "kmpExplain", "kmpPresets"].forEach(id => {
+  if (!ids.has(id)) bad("KMP 缺少元素 #" + id);
+});
+// KMP 约定必须是 1-based 且 next[1]=0
+if (!/next\[1\]\s*=\s*0/.test(m[1])) bad("KMP 未按王道约定设 next[1]=0");
+if (!/下标从 1 开始/.test(html)) bad("KMP 面板未声明 1-based 约定");
+
 /* ---------- 9. CODE_FILES 括号配平 ---------- */
 function stripLiterals(src) {
   return src
