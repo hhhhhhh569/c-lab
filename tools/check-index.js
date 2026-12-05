@@ -18,19 +18,50 @@ try {
   bad("JS syntax error: " + e.message);
 }
 
-/* ---------- 2. 题库已外置 ---------- */
-// 页面里不应该再出现内联的题库数组
+/* ---------- 2. 题库已内联（构建产物） ---------- */
+// 页面必须自带题库：双击 index.html（file://）时 fetch 会被浏览器拒绝，
+// 所以这里要求「有内联 BANK」且「没有任何 fetch 题库的代码」。
 if (/var\s+QUIZ\s*=/.test(m[1])) {
-  bad("index.html 里还有内联的 QUIZ 数组，应该改成从 data/questions.json 加载");
+  bad("index.html 里还有旧的 QUIZ 数组，这是第一版遗留，应该删掉");
+}
+if (/fetch\s*\(\s*["'][^"']*questions\.json/.test(m[1])) {
+  bad("index.html 里还在 fetch questions.json —— 双击会失败，应该由 tools/build.js 内联");
+}
+if (/__BANK_JSON__/.test(html)) {
+  bad("index.html 里还有未替换的占位符 __BANK_JSON__，跑 node tools/build.js");
+}
+const bankMatch = m[1].match(/var BANK = (\{[\s\S]*?\});\s*\n/);
+if (!bankMatch) {
+  bad("index.html 里找不到内联的 var BANK = {...};（应由 tools/build.js 生成）");
 } else {
-  console.log("OK  题库已外置（无内联 QUIZ 数组）");
+  try {
+    const bank = JSON.parse(bankMatch[1]);
+    if (!Array.isArray(bank.questions) || !Array.isArray(bank.topics)) {
+      bad("内联 BANK 缺 questions / topics 数组");
+    } else {
+      console.log("OK   题库已内联（" + bank.questions.length + " 题 / " +
+        bank.topics.length + " 知识点 / " + bank.meta.chapters.length + " 章节）");
+    }
+  } catch (e) {
+    bad("内联 BANK 不是合法 JSON：" + e.message);
+  }
 }
 ["loadBank", "startQuiz", "renderQuiz", "pickQuestions", "markWrong",
  "clearWrong", "renderMastery", "tryMarkMastered"].forEach(fn => {
   if (m[1].indexOf("function " + fn) === -1) bad("缺少函数 " + fn);
 });
-if (!/fetch\("data\/questions\.json"/.test(m[1])) bad("没有 fetch data/questions.json");
 console.log("OK  题库加载与进度函数齐全");
+
+/* ---------- 2b. 自包含：双击可用 ---------- */
+// file:// 下任何「取外部资源」的动作都会失败，所以产物里不允许有：
+// 外部 script/link、import、require、XHR、fetch 题库
+if (/<script[^>]+\bsrc\s*=/i.test(html)) bad("index.html 引用了外部脚本，双击会加载失败");
+if (/<link[^>]+\bhref\s*=/i.test(html)) bad("index.html 引用了外部样式，双击会加载失败");
+if (/\bXMLHttpRequest\b/.test(m[1])) bad("index.html 里有 XMLHttpRequest");
+if (/\bimport\s+[\w{*]/.test(m[1]) || /\brequire\s*\(/.test(m[1])) {
+  bad("index.html 里有模块导入，双击时可能受同源限制");
+}
+console.log("OK  自包含（无外部脚本/样式/模块导入/XHR）");
 
 /* ---------- 3. 四种抽题模式 ---------- */
 ["random10", "chapter", "wrong", "all"].forEach(v => {
