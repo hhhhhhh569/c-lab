@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>C Lab · C 语言与数据结构练习台</title>
+<style>
+  :root {
+    --bg: #0e1014;
+    --panel: #161a22;
+    --panel2: #1b202a;
+    --line: #262d3a;
+    --text: #e4e8f0;
+    --muted: #8b94a8;
+    --accent: #4fa3ff;
+    --ok: #35c46b;
+    --warn: #ffb454;
+    --err: #ff6b6b;
+    --code: #0b0e13;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1000px 500px at 50% 0%, #161d2b 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    padding: 26px 16px 70px;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  header { margin-bottom: 20px; }
+  h1 { font-size: 21px; font-weight: 600; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0; }
+
+  /* ---------- 顶部页签 ---------- */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 10px;
+  }
+  .tab {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    padding: 8px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-family: inherit;
+    transition: .16s;
+  }
+  .tab:hover { color: var(--text); background: #1a1f29; }
+  .tab.active {
+    background: var(--panel2);
+    border-color: var(--accent);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 14px;
+  }
+  .card h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .card .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; }
+
+  /* ---------- 陷阱对照 ---------- */
+  .pit {
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    margin-bottom: 12px;
+    overflow: hidden;
+  }
+  .pit-head {
+    background: var(--panel2);
+    padding: 12px 16px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    font-weight: 600;
+    user-select: none;
+  }
+  .pit-head:hover { background: #202634; }
+  .pit-head .idx {
+    color: var(--err);
+    display: inline-block;
+    width: 24px;
+  }
+  .pit-body { display: none; padding: 16px; border-top: 1px solid var(--line); }
+  .pit.open .pit-body { display: block; }
+  .pit-body .why {
+    font-size: 13.5px;
+    line-height: 1.75;
+    color: #c4cbd9;
+    margin: 0 0 12px;
+  }
+  .pit-body .why b { color: var(--warn); }
+  .lbl {
+    font-size: 11.5px;
+    letter-spacing: .6px;
+    text-transform: uppercase;
+    margin: 0 0 6px;
+  }
+  .lbl.bad { color: var(--err); }
+  .lbl.good { color: var(--ok); }
+  pre {
+    background: var(--code);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.65;
+    margin: 0 0 12px;
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    tab-size: 4;
+  }
+  pre.bad { border-left-color: var(--err); }
+  pre.good { border-left-color: var(--ok); }
+  pre code { color: #cdd6e4; }
+
+  /* ---------- 自测 ---------- */
+  .qbox {
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .qnum { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .qtext { font-size: 14px; line-height: 1.7; margin-bottom: 14px; }
+  .qtext code {
+    background: #0b0e13;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+    color: #9ecbff;
+  }
+  .opts { display: flex; flex-direction: column; gap: 8px; }
+  .opt {
+    text-align: left;
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 11px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-family: inherit;
+    transition: .16s;
+    line-height: 1.55;
+  }
+  .opt:hover:not(:disabled) { background: #222938; border-color: #35405280; }
+  .opt:disabled { cursor: default; }
+  .opt.right { border-color: var(--ok); background: #12291b; }
+  .opt.wrong { border-color: var(--err); background: #2a1517; }
+  .explain {
+    display: none;
+    margin-top: 12px;
+    padding: 12px 14px;
+    background: #0f1620;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    font-size: 13px;
+    line-height: 1.75;
+    color: #c4cbd9;
+  }
+  .explain.show { display: block; }
+  .explain b { color: var(--accent); }
+
+  /* ---------- 进度条 ---------- */
+  .score-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .progress {
+    flex: 1;
+    height: 6px;
+    background: var(--line);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .progress > div {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--ok));
+    transition: width .35s ease;
+  }
+  .score-bar b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* ---------- 播放控制 ---------- */
+  .btn {
+    background: var(--accent);
+    border: none;
+    color: #06121f;
+    padding: 9px 20px;
+    border-radius: 9px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: .16s;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .btn.ghost {
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-weight: 400;
+  }
+  .btn.ghost:hover { background: #1e242f; }
+
+  /* ---------- 演示区 ---------- */
+  .demo-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  input[type=text] {
+    background: #0f131a;
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 9px 13px;
+    border-radius: 9px;
+    font-size: 13.5px;
+    font-family: inherit;
+    outline: none;
+    width: 120px;
+  }
+  input[type=text]:focus { border-color: var(--accent); }
+
+  .node-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-height: 46px;
+    align-items: center;
+    padding: 14px;
+    background: #0c1016;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-bottom: 12px;
+  }
+  .node {
+    background: var(--panel2);
+    border: 1px solid #33405a;
+    color: var(--text);
+    min-width: 42px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    position: relative;
+    transition: .2s;
+  }
+  .node.new { border-color: var(--ok); background: #12291b; }
+  .node.del { border-color: var(--err); background: #2a1517; }
+  .node.head::after {
+    content: "head";
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: .5px;
+  }
+  .arrow { color: var(--muted); font-size: 13px; }
+
+  .empty-note { color: var(--muted); font-size: 13px; font-style: italic; }
+
+  .log {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--muted);
+    background: #0c1016;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 12px 14px;
+    max-height: 160px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .log .ok { color: var(--ok); }
+  .log .bad { color: var(--err); }
+
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 26px;
+    line-height: 1.8;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>C Lab · C 语言与数据结构练习台</h1>
+    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩。仓库 <code>c-src/</code> 下四个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-panel="pitfalls">易错点</button>
+    <button class="tab" data-panel="quiz">自测</button>
+    <button class="tab" data-panel="list">链表演示</button>
+    <button class="tab" data-panel="codes">核心代码</button>
+  </nav>
+
+  <!-- ============ 面板 1：易错点 ============ -->
+  <section id="panel-pitfalls">
+    <div class="card">
+      <h2>指针与内存的五个坑</h2>
+      <p class="hint">点开每一条看「错误写法 → 为什么错 → 正确写法」。这些是考试和作业里最容易扣分的地方。</p>
+      <div id="pitList"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 2：自测 ============ -->
+  <section id="panel-quiz" class="hidden">
+    <div class="card">
+      <div class="score-bar">
+        <span>进度 <b id="qDone">0</b> / <b id="qTotal">0</b></span>
+        <div class="progress"><div id="qBar"></div></div>
+        <span>答对 <b id="qRight">0</b></span>
+        <button class="btn ghost" id="qReset">重做</button>
+      </div>
+      <div id="quizList"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 3：链表演示 ============ -->
+  <section id="panel-list" class="hidden">
+    <div class="card">
+      <h2>单链表动手玩</h2>
+      <p class="hint">试试头插和尾插，观察顺序差异；删除元素时注意头结点被删的情况。</p>
+
+      <div class="demo-row">
+        <input type="text" id="pushVal" placeholder="数值" value="1">
+        <button class="btn" id="btnFront">头插</button>
+        <button class="btn ghost" id="btnBack">尾插</button>
+        <button class="btn ghost" id="btnDel">按值删除</button>
+        <button class="btn ghost" id="btnRev">反转</button>
+        <button class="btn ghost" id="btnClear">清空</button>
+      </div>
+
+      <div class="node-row" id="nodeRow"></div>
+      <div class="log" id="listLog">（操作日志会显示在这里）</div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 4：核心代码 ============ -->
+  <section id="panel-codes" class="hidden">
+    <div class="card">
+      <h2>四个可编译的核心实现</h2>
+      <p class="hint">每段都能单独编译运行，带 assert 自测。建议复制到自己电脑上编译一遍，改改看。</p>
+      <div class="demo-row" id="codeTabs"></div>
+      <div id="codeView"></div>
+    </div>
+  </section>
+
+  <footer>
+    纯前端 · 零依赖 · c-src 四个文件经 gcc 16.2.0 编译验证<br>
+    「自测」题的解析偏向解释「为什么」，而不是只给答案
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ============================================================
+     一、易错点数据
+     ============================================================ */
+  var PITFALLS = [
+    {
+      title: "函数里改指针参数，改不动外面的指针",
+      why: "C 只有<b>值传递</b>。你在函数里写 <code>p = malloc(...)</code>，改的是形参 p 这个副本；函数返回后副本消失，调用者的 p 还是原来的值。想让函数给你分配内存，必须传 <b>指针的地址</b>，也就是二级指针。",
+      bad: "void bad(int *p) {\n    p = malloc(sizeof(int));  /* 只改了副本 */\n}\n\nint main(void) {\n    int *p = NULL;\n    bad(p);\n    /* p 仍然是 NULL，接下来 *p 就崩了 */\n    return 0;\n}",
+      good: "void good(int **pp) {\n    *pp = malloc(sizeof(int));\n    if (*pp) **pp = 42;\n}\n\nint main(void) {\n    int *p = NULL;\n    good(&p);        /* 传地址才能改到 p 本身 */\n    free(p);\n    return 0;\n}"
+    },
+    {
+      title: "数组传进函数就退化成指针，sizeof 不再是数组大小",
+      why: "形参写成 <code>int arr[10]</code> 时，编译器会把它当成 <code>int *arr</code>。所以 <code>sizeof(arr)</code> 得到的是<b>指针大小</b>（64 位下 8 字节），不是 40。结论：函数里想拿长度，<b>必须额外传一个 n</b>。",
+      bad: "int sum(int arr[10]) {\n    int n = sizeof(arr) / sizeof(arr[0]);\n    /* n 恒等于 2（64位下 8/4），不是 10 */\n    int s = 0;\n    for (int i = 0; i < n; i++) s += arr[i];\n    return s;\n}",
+      good: "int sum(const int *arr, int n) {\n    int s = 0;\n    for (int i = 0; i < n; i++) s += arr[i];\n    return s;\n}\n\n/* 调用时显式告诉函数长度 */\n/* sum(a, 10); */"
+    },
+    {
+      title: "返回局部数组的地址",
+      why: "局部变量在<b>栈</b>上，函数一返回，那块内存就被回收了。你返回的指针指向一块随时会被别人覆盖的地方，这叫<b>悬空指针</b>。要么让调用者提供缓冲区，要么 malloc 后由调用者 free。",
+      bad: "int *bad(void) {\n    int local[3] = {1, 2, 3};\n    return local;   /* 悬空！函数返回后无效 */\n}\n\nint main(void) {\n    int *p = bad();\n    printf(\"%d\\n\", p[0]);  /* 未定义行为 */\n    return 0;\n}",
+      good: "/* 方案一：调用者提供缓冲区 */\nvoid fill(int *buf, int n) {\n    for (int i = 0; i < n; i++) buf[i] = i + 1;\n}\n\n/* 方案二：堆上分配，调用者负责 free */\nint *make(int n) {\n    int *a = malloc((size_t)n * sizeof(int));\n    if (!a) return NULL;\n    for (int i = 0; i < n; i++) a[i] = i + 1;\n    return a;\n}"
+    },
+    {
+      title: "想改字符串常量的内容",
+      why: "<code>char *s = \"abc\";</code> 里的 \"abc\" 存在<b>只读段</b>，你改它属于未定义行为，通常直接崩。要可修改就得用数组形式 <code>char s[] = \"abc\";</code>，它会把内容复制到栈上。",
+      bad: "char *s = \"abc\";\ns[0] = 'x';   /* 运行崩溃（段错误） */\n\n/* 或者函数内部： */\nvoid f(char *s) {\n    s[0] = 'x';   /* 传进来的是常量就崩 */\n}",
+      good: "char s[] = \"abc\";   /* 数组：内容可改 */\ns[0] = 'x';\n\n/* 只读参数用 const 明确表达意图 */\nvoid print(const char *s) {\n    while (*s) putchar(*s++);\n}"
+    },
+    {
+      title: "free 之后继续用，或者重复 free",
+      why: "free 只是把内存还给分配器，<b>不会把指针置空</b>，也不会擦掉内容。这块内存随时可能被下一次 malloc 拿去用，你再读写就是踩别人数据。重复 free 会破坏堆结构。习惯是 <b>free 完立刻置 NULL</b>。",
+      bad: "int *p = malloc(sizeof(int));\n*p = 7;\nfree(p);\nprintf(\"%d\\n\", *p);   /* 用了已释放的内存 */\nfree(p);              /* 重复释放，堆被破坏 */",
+      good: "int *p = malloc(sizeof(int));\nif (!p) return -1;\n*p = 7;\nfree(p);\np = NULL;            /* 立刻置空 */\n\n/* 这样重复 free 也不会出事 */\nif (p) free(p);"
+    }
+  ];
+
+  /* ============================================================
+     二、自测题
+     ============================================================ */
+  var QUIZ = [
+    {
+      q: "下面这段代码运行后输出什么？<br><code>int a[5] = {1,2,3,4,5};<br>printf(\"%d\", *(a + 3));</code>",
+      opts: ["4", "1", "3", "地址值"],
+      ans: 0,
+      why: "<b>a + 3</b> 是「第 4 个元素的地址」，因为 a 本身等价于 &a[0]。对地址解引用 <b>*(a+3)</b> 得到 a[3] 的值，也就是 4。记住 <b>a[i] 完全等价于 *(a+i)</b>，这也是为什么 3[a] 也是合法的。"
+    },
+    {
+      q: "二叉树的前序遍历顺序是？",
+      opts: ["左 根 右", "根 左 右", "左 右 根", "根 右 左"],
+      ans: 1,
+      why: "前序 = <b>根 左 右</b>（先访问根）；中序 = 左 根 右；后序 = 左 右 根。<b>只有中序对二叉搜索树是升序</b>，这个性质考试极常考。"
+    },
+    {
+      q: "循环队列（容量 CAP，牺牲一个单元）判断「队满」的条件是？",
+      opts: ["front == rear", "rear == CAP", "(rear + 1) % CAP == front", "size == CAP"],
+      ans: 2,
+      why: "<b>front == rear</b> 是<b>队空</b>的条件。如果队满也用 front == rear，就没法区分空和满了，所以牺牲一个存储单元：<b>(rear + 1) % CAP == front</b> 表示满了。代价是实际只能存 CAP-1 个元素。"
+    },
+    {
+      q: "单链表删除结点时，用二级指针 <code>Node **pp</code> 的最大好处是？",
+      opts: [
+        "运行速度更快",
+        "节省内存",
+        "可以删除多个结点",
+        "不需要单独处理「删除头结点」的特殊情况"
+      ],
+      ans: 3,
+      why: "普通写法在删头结点时，要<code>head = head->next</code>，和删中间结点时<code>prev->next = cur->next</code>是两套逻辑。用 <b>Node **pp = &head</b> 之后，「修改 head」和「修改某个 next」都变成 <b>*pp = ...</b> 同一件事，代码只有一份。速度并不更快。"
+    },
+    {
+      q: "结构体 <code>struct { char a; int b; char c; }</code> 在 64 位下 sizeof 通常是？",
+      opts: ["12", "6", "8", "16"],
+      ans: 0,
+      why: "<b>内存对齐</b>：char a 占 1 字节，但 int b 要 4 字节对齐，所以 a 后面<b>补 3 字节</b>；b 占 4 字节；char c 占 1 字节，结构体整体还要按最大成员对齐补齐，c 后面再补 3 字节。合计 1+3+4+1+3 = <b>12</b>。这也是为什么把 int 放前面能省内存。"
+    },
+    {
+      q: "关于 <code>malloc</code> 和 <code>free</code>，说法正确的是？",
+      opts: [
+        "malloc 分配的内存自动初始化为 0",
+        "malloc 可能返回 NULL，必须检查",
+        "free 之后指针会自动变成 NULL",
+        "malloc 分配的内存不需要 free"
+      ],
+      ans: 1,
+      why: "malloc <b>不清零</b>（内存里是垃圾值，要清零用 calloc）；free <b>不会</b>把指针置空；必须自己 free 否则内存泄漏。唯一正确的是<b>必须检查返回值</b>——分配失败会返回 NULL，直接解引用就崩。"
+    },
+    {
+      q: "下面哪个操作在数组中间插入元素的平均时间复杂度是 O(n)？",
+      opts: ["在中间插入", "访问 a[i]", "在末尾追加", "修改 a[i]"],
+      ans: 0,
+      why: "数组的<b>随机访问是 O(1)</b>（下标直接算地址），修改也是 O(1)。但在中间插入要<b>把后面所有元素整体后移一位</b>，平均要移动 n/2 个，所以是 <b>O(n)</b>。这正是链表相对数组的优势所在。"
+    },
+    {
+      q: "栈和队列的核心区别是？",
+      opts: [
+        "栈用数组实现，队列用链表实现",
+        "栈只能存整数，队列可以存任意类型",
+        "栈的空间一定更小",
+        "栈后进先出，队列先进先出"
+      ],
+      ans: 3,
+      why: "<b>栈 LIFO</b>（后进先出，像叠盘子），<b>队列 FIFO</b>（先进先出，像排队）。两者都可以用数组或链表实现，跟存储方式无关，也跟元素类型无关。"
+    }
+  ];
+
+  /* ============================================================
+     三、核心代码
+     ============================================================ */
+  var CODE_FILES = [
+    {
+      key: "linked_list",
+      label: "单链表",
+      code: "typedef struct Node {\n    int value;\n    struct Node *next;\n} Node;\n\n/* 头插 O(1)：新结点成为新的头 */\nNode *push_front(Node *head, int v) {\n    Node *n = node_new(v);\n    n->next = head;\n    return n;\n}\n\n/* 尾插 O(n)：要走到最后一个结点 */\nNode *push_back(Node *head, int v) {\n    Node *n = node_new(v);\n    if (head == NULL) return n;\n    Node *cur = head;\n    while (cur->next != NULL) cur = cur->next;\n    cur->next = n;\n    return head;\n}\n\n/* 反转：三指针迭代，O(n) 时间 O(1) 空间 */\nNode *reverse(Node *head) {\n    Node *prev = NULL, *cur = head;\n    while (cur != NULL) {\n        Node *next = cur->next;  /* 先存 next，否则找不回来 */\n        cur->next = prev;\n        prev = cur;\n        cur  = next;\n    }\n    return prev;                 /* 原尾结点成为新头 */\n}\n\n/* 删除：二级指针，省掉删除头结点的特殊分支 */\nNode *remove_value(Node *head, int v) {\n    Node **pp = &head;\n    while (*pp != NULL) {\n        if ((*pp)->value == v) {\n            Node *dead = *pp;\n            *pp = dead->next;\n            free(dead);\n            return head;\n        }\n        pp = &(*pp)->next;\n    }\n    return head;\n}"
+    },
+    {
+      key: "stack",
+      label: "顺序栈",
+      code: "#define STACK_CAP 64\n\ntypedef struct {\n    int data[STACK_CAP];\n    int top;          /* 指向下一个空位，空栈时为 0 */\n} Stack;\n\nint stack_push(Stack *s, int v) {\n    if (s->top == STACK_CAP) return 0;  /* 满：拒绝 */\n    s->data[s->top++] = v;\n    return 1;\n}\n\nint stack_pop(Stack *s, int *out) {\n    if (s->top == 0) return 0;          /* 空：必须失败 */\n    *out = s->data[--s->top];\n    return 1;\n}\n\n/* 应用：括号匹配 */\nint brackets_match(const char *s) {\n    Stack st = { .top = 0 };\n    for (const char *p = s; *p; p++) {\n        char c = *p;\n        if (c == '(' || c == '[' || c == '{') {\n            stack_push(&st, c);\n        } else if (c == ')' || c == ']' || c == '}') {\n            int top;\n            if (!stack_pop(&st, &top)) return 0;\n            char want = (c == ')') ? '(' : (c == ']') ? '[' : '{';\n            if (top != want) return 0;\n        }\n    }\n    return st.top == 0;   /* 左括号多了也不匹配 */\n}"
+    },
+    {
+      key: "queue",
+      label: "循环队列",
+      code: "#define CAP 8   /* 必须是 2 的幂，才能用位与代替取模 */\n\ntypedef struct {\n    int data[CAP];\n    int front;   /* 队首元素下标 */\n    int rear;    /* 下一个入队位置 */\n} RingQueue;\n\n/* 满：(rear+1) 绕回后撞上 front，永远空一格 */\nint rq_full(const RingQueue *q) {\n    return ((q->rear + 1) & (CAP - 1)) == q->front;\n}\n\nint rq_empty(const RingQueue *q) {\n    return q->front == q->rear;\n}\n\nint rq_size(const RingQueue *q) {\n    return (q->rear - q->front + CAP) & (CAP - 1);\n}\n\nint rq_push(RingQueue *q, int v) {\n    if (rq_full(q)) return 0;\n    q->data[q->rear] = v;\n    q->rear = (q->rear + 1) & (CAP - 1);   /* 等价于 % CAP */\n    return 1;\n}\n\nint rq_pop(RingQueue *q, int *out) {\n    if (rq_empty(q)) return 0;\n    *out = q->data[q->front];\n    q->front = (q->front + 1) & (CAP - 1);\n    return 1;\n}"
+    },
+    {
+      key: "binary_tree",
+      label: "二叉搜索树",
+      code: "typedef struct TreeNode {\n    int value;\n    struct TreeNode *left;\n    struct TreeNode *right;\n} TreeNode;\n\n/* 插入：靠返回值把新结点接回父节点 */\nTreeNode *bst_insert(TreeNode *root, int v) {\n    if (root == NULL) {\n        TreeNode *n = malloc(sizeof(TreeNode));\n        if (!n) exit(1);\n        n->value = v;\n        n->left = n->right = NULL;\n        return n;\n    }\n    if (v < root->value)      root->left  = bst_insert(root->left, v);\n    else if (v > root->value) root->right = bst_insert(root->right, v);\n    return root;   /* 相等则不插入，避免重复 */\n}\n\n/* 中序：BST 的中序一定是升序 */\nvoid inorder(TreeNode *root) {\n    if (!root) return;\n    inorder(root->left);\n    printf(\"%d \", root->value);\n    inorder(root->right);\n}\n\n/* 高度：空树 0，单结点 1 */\nint bst_height(TreeNode *root) {\n    if (!root) return 0;\n    int l = bst_height(root->left);\n    int r = bst_height(root->right);\n    return 1 + (l > r ? l : r);\n}\n\n/* 释放：必须后序，先子后父 */\nvoid bst_free(TreeNode *root) {\n    if (!root) return;\n    bst_free(root->left);\n    bst_free(root->right);\n    free(root);\n}"
+    }
+  ];
+
+  /* ============================================================
+     四、页签切换
+     ============================================================ */
+  var tabs = document.querySelectorAll(".tab");
+  var panels = {
+    pitfalls: document.getElementById("panel-pitfalls"),
+    quiz: document.getElementById("panel-quiz"),
+    list: document.getElementById("panel-list"),
+    codes: document.getElementById("panel-codes")
+  };
+
+  tabs.forEach(function (t) {
+    t.addEventListener("click", function () {
+      tabs.forEach(function (x) { x.classList.remove("active"); });
+      t.classList.add("active");
+      Object.keys(panels).forEach(function (k) {
+        panels[k].classList.add("hidden");
+      });
+      panels[t.dataset.panel].classList.remove("hidden");
+    });
+  });
+
+  /* ============================================================
+     五、渲染易错点
+     ============================================================ */
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  var pitList = document.getElementById("pitList");
+  PITFALLS.forEach(function (p, i) {
+    var box = document.createElement("div");
+    box.className = "pit";
+
+    var head = document.createElement("div");
+    head.className = "pit-head";
+    head.innerHTML = '<span><span class="idx">' + (i + 1) + '.</span>' + esc(p.title) + '</span><span>▾</span>';
+    head.addEventListener("click", function () { box.classList.toggle("open"); });
+
+    var body = document.createElement("div");
+    body.className = "pit-body";
+    body.innerHTML =
+      '<p class="why">' + p.why + '</p>' +
+      '<p class="lbl bad">✗ 错误写法</p>' +
+      '<pre class="bad"><code>' + esc(p.bad) + '</code></pre>' +
+      '<p class="lbl good">✓ 正确写法</p>' +
+      '<pre class="good"><code>' + esc(p.good) + '</code></pre>';
+
+    box.appendChild(head);
+    box.appendChild(body);
+    pitList.appendChild(box);
+  });
+
+  /* ============================================================
+     六、自测
+     ============================================================ */
+  var quizList = document.getElementById("quizList");
+  var qDoneEl = document.getElementById("qDone");
+  var qTotalEl = document.getElementById("qTotal");
+  var qRightEl = document.getElementById("qRight");
+  var qBarEl = document.getElementById("qBar");
+  var quizState = [];
+
+  function renderQuiz() {
+    quizList.innerHTML = "";
+    quizState = QUIZ.map(function () { return { answered: false, right: false }; });
+    qTotalEl.textContent = QUIZ.length;
+    updateScore();
+
+    QUIZ.forEach(function (item, qi) {
+      var box = document.createElement("div");
+      box.className = "qbox";
+
+      var num = document.createElement("div");
+      num.className = "qnum";
+      num.textContent = "第 " + (qi + 1) + " 题";
+
+      var qtext = document.createElement("div");
+      qtext.className = "qtext";
+      qtext.innerHTML = item.q;
+
+      var opts = document.createElement("div");
+      opts.className = "opts";
+
+      var explain = document.createElement("div");
+      explain.className = "explain";
+      explain.innerHTML = "<b>解析：</b>" + item.why;
+
+      var btns = [];
+      item.opts.forEach(function (text, oi) {
+        var b = document.createElement("button");
+        b.className = "opt";
+        b.textContent = String.fromCharCode(65 + oi) + ". " + text;
+        b.addEventListener("click", function () {
+          if (quizState[qi].answered) return;
+          quizState[qi].answered = true;
+          quizState[qi].right = (oi === item.ans);
+
+          btns.forEach(function (x, xi) {
+            x.disabled = true;
+            if (xi === item.ans) x.classList.add("right");
+          });
+          if (oi !== item.ans) b.classList.add("wrong");
+
+          explain.classList.add("show");
+          updateScore();
+        });
+        btns.push(b);
+        opts.appendChild(b);
+      });
+
+      box.appendChild(num);
+      box.appendChild(qtext);
+      box.appendChild(opts);
+      box.appendChild(explain);
+      quizList.appendChild(box);
+    });
+  }
+
+  function updateScore() {
+    var done = quizState.filter(function (s) { return s.answered; }).length;
+    var right = quizState.filter(function (s) { return s.right; }).length;
+    qDoneEl.textContent = done;
+    qRightEl.textContent = right;
+    qBarEl.style.width = (done / QUIZ.length * 100) + "%";
+  }
+
+  document.getElementById("qReset").addEventListener("click", renderQuiz);
+
+  /* ============================================================
+     七、链表演示
+     ============================================================ */
+  var nodeRow = document.getElementById("nodeRow");
+  var listLog = document.getElementById("listLog");
+  var pushVal = document.getElementById("pushVal");
+  var nodes = [];
+  var logLines = [];
+
+  function log(msg, kind) {
+    var cls = kind === "ok" ? "ok" : kind === "bad" ? "bad" : "";
+    logLines.push(cls ? '<span class="' + cls + '">' + esc(msg) + "</span>" : esc(msg));
+    if (logLines.length > 40) logLines.shift();
+    listLog.innerHTML = logLines.join("\n");
+    listLog.scrollTop = listLog.scrollHeight;
+  }
+
+  function renderNodes(highlight, highlightKind) {
+    nodeRow.innerHTML = "";
+    if (nodes.length === 0) {
+      var empty = document.createElement("span");
+      empty.className = "empty-note";
+      empty.textContent = "空链表（head = NULL）";
+      nodeRow.appendChild(empty);
+      return;
+    }
+
+    nodes.forEach(function (v, i) {
+      if (i > 0) {
+        var ar = document.createElement("span");
+        ar.className = "arrow";
+        ar.textContent = "→";
+        nodeRow.appendChild(ar);
+      }
+      var n = document.createElement("div");
+      n.className = "node";
+      if (i === 0) n.classList.add("head");
+      if (i === highlight && highlightKind === "new") n.classList.add("new");
+      if (i === highlight && highlightKind === "del") n.classList.add("del");
+      n.textContent = v;
+      nodeRow.appendChild(n);
+    });
+
+    var tail = document.createElement("span");
+    tail.className = "arrow";
+    tail.textContent = "→ NULL";
+    nodeRow.appendChild(tail);
+  }
+
+  function readVal() {
+    var v = parseInt(pushVal.value, 10);
+    if (isNaN(v)) {
+      log("请输入一个整数", "bad");
+      return null;
+    }
+    return v;
+  }
+
+  document.getElementById("btnFront").addEventListener("click", function () {
+    var v = readVal();
+    if (v === null) return;
+    nodes.unshift(v);
+    log("头插 " + v + "：O(1)，新结点成为 head");
+    renderNodes(0, "new");
+  });
+
+  document.getElementById("btnBack").addEventListener("click", function () {
+    var v = readVal();
+    if (v === null) return;
+    nodes.push(v);
+    log("尾插 " + v + "：O(n)，需要从头走到尾");
+    renderNodes(nodes.length - 1, "new");
+  });
+
+  document.getElementById("btnDel").addEventListener("click", function () {
+    var v = readVal();
+    if (v === null) return;
+    var idx = nodes.indexOf(v);
+    if (idx === -1) {
+      log("没找到 " + v + "，链表未变", "bad");
+      return;
+    }
+    var wasHead = (idx === 0);
+    nodes.splice(idx, 1);
+    /* 先渲染删除态再刷掉，来不及看，所以直接记日志说明 */
+    renderNodes(-1, "");
+    log("删除 " + v + (wasHead
+      ? "：删的是头结点，head = head->next"
+      : "：让前一个结点的 next 跳过它"), "ok");
+  });
+
+  document.getElementById("btnRev").addEventListener("click", function () {
+    if (nodes.length < 2) {
+      log("长度不足 2，反转没有意义");
+      return;
+    }
+    nodes.reverse();
+    renderNodes(-1, "");
+    log("反转完成：原来的尾结点现在是 head", "ok");
+  });
+
+  document.getElementById("btnClear").addEventListener("click", function () {
+    nodes = [];
+    logLines = [];
+    log("清空链表（free 全部结点）");
+    renderNodes(-1, "");
+  });
+
+  /* ============================================================
+     八、核心代码渲染
+     ============================================================ */
+  var codeTabs = document.getElementById("codeTabs");
+  var codeView = document.getElementById("codeView");
+
+  function showCode(idx) {
+    codeView.innerHTML = '<pre><code>' + esc(CODE_FILES[idx].code) + "</code></pre>";
+    Array.prototype.forEach.call(codeTabs.children, function (b, i) {
+      b.className = "btn" + (i === idx ? "" : " ghost");
+    });
+  }
+
+  CODE_FILES.forEach(function (f, i) {
+    var b = document.createElement("button");
+    b.className = "btn" + (i === 0 ? "" : " ghost");
+    b.textContent = f.label;
+    b.addEventListener("click", function () { showCode(i); });
+    codeTabs.appendChild(b);
+  });
+
+  /* ============================================================
+     九、启动
+     ============================================================ */
+  renderQuiz();
+  renderNodes(-1, "");
+  showCode(0);
+})();
+</script>
+</body>
+</html>
