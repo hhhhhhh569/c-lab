@@ -158,7 +158,7 @@ bash verify.sh
 ```bash
 node tools/check-build.mjs     # 构建一致性：index.html == app/ + data/ 重建的结果
 gcc -Wall -Wextra -std=c11 c-src/*.c    # 单独看某个文件
-node tools/check-questions.js  # 题库：字段、id 唯一、答案分布、章节覆盖
+node tools/check-questions.mjs  # 题库：字段、id 唯一、答案分布、章节覆盖
 node tools/test-core.mjs       # core 纯函数：KMP、抽题、进度、搜索、高亮、Godbolt、链表
 node tools/test-ui.mjs         # ui 面板：表格行列数、四种抽题模式、错题本、进度条、搜索跳转
 ```
@@ -223,7 +223,7 @@ node tools/check-build.mjs   # 校验「产物是否等于重建结果」
 
 1. 在 `topics` 里加一个知识点（或复用一个已有的），拿到它的 `id`
 2. 在 `questions` 里追加一条，`topic` 填那个 id，`answer` 是正确选项的下标（0~3）
-3. 跑 `node tools/check-questions.js`——它会拦住字段缺失、id 重复、答案越界、选项重复、答案位置过度集中、题干里未转义的 `<` `>`
+3. 跑 `node tools/check-questions.mjs`——它会拦住字段缺失、id 重复、答案越界、选项重复、答案位置过度集中、题干里未转义的 `<` `>`
 4. 跑 `npm run build` 重新生成 `index.html`
 
 进度条上的知识点总数是从题库算出来的，会自动跟着变。
@@ -232,11 +232,13 @@ node tools/check-build.mjs   # 校验「产物是否等于重建结果」
 
 **直接双击 `index.html`** 就行——题库已内联，不依赖任何网络或本地服务器，离线也能用。
 
-如果想在改源码时边改边看，再起个本地服务器（改 `src/` 后仍需跑一次构建）：
+如果想在改源码时边改边看，用 Vite 的开发服务器（有热更新，改 `app/` 立即生效）：
 
 ```bash
-npx serve .        # 或 python -m http.server 8000
+npm run dev
 ```
+
+开发服务器只是调试用；**最终交付的是根目录那份自包含产物**，改完源码记得跑 `npm run build`。
 
 > 勘误：本项目在 2026-12-05 早些时候曾把题库拆成独立 JSON 用 `fetch` 加载，那一版的 `index.html` 双击打开会看不到题目。现已改为构建期内联，双击可用。
 
