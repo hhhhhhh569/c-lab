@@ -25,5 +25,8 @@ build/
 .gcc.log
 _*.txt
 
+# CI 部署目录
+.pages-artifact/
+
 # 日志
 *.log

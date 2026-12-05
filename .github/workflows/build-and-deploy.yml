@@ -51,16 +51,30 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
-      # 只跑 vite build（不跑 publish.mjs）：CI 里不需要改写仓库根的文件，
-      # 部署用的就是 dist/ 里这份自包含的单文件。
-      - name: 构建
-        run: npm run build:vite
+      # 跑完整的 build（vite build + publish）：
+      # publish 会把 dist/index.html 连同「源码指纹」写回仓库根的 index.html，
+      # 所以根目录那份才是最终交付物，也正是提交进仓库、verify.sh 比对过的那份。
+      - name: 构建并发布
+        run: npm run build
+
+      # 部署根目录的 index.html，而不是 dist/ 里那份。
+      # 两者只差首行的指纹注释，但「线上 == 仓库里提交的」必须逐字节成立，
+      # 否则部署出去的东西和我们校验过的东西不是同一个文件。
+      - name: 确认产物与提交一致
+        run: node tools/check-build.mjs
+
+      # upload-pages-artifact 要一个目录，所以把根 index.html 单独放进一个干净目录。
+      # 必须在 upload 之前准备好。
+      - name: 准备部署目录
+        run: |
+          mkdir -p .pages-artifact
+          cp index.html .pages-artifact/index.html
 
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: ./.pages-artifact
 
   deploy:
     needs: build
