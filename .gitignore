@@ -1,0 +1,25 @@
+# 系统
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+*~
+
+# C 编译产物
+*.o
+*.obj
+*.exe
+*.out
+a.out
+
+# 依赖 / 构建产物
+node_modules/
+dist/
+build/
+
+# 日志
+*.log
