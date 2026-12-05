@@ -311,7 +311,7 @@
 <div class="wrap">
   <header>
     <h1>C Lab · C 语言与数据结构练习台</h1>
-    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩。仓库 <code>c-src/</code> 下四个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
+    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + 教材章节脉络。仓库 <code>c-src/</code> 下四个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
   </header>
 
   <nav class="tabs">
@@ -319,6 +319,7 @@
     <button class="tab" data-panel="quiz">自测</button>
     <button class="tab" data-panel="list">链表演示</button>
     <button class="tab" data-panel="codes">核心代码</button>
+    <button class="tab" data-panel="book">教材对照</button>
   </nav>
 
   <!-- ============ 面板 1：易错点 ============ -->
@@ -373,9 +374,88 @@
     </div>
   </section>
 
+  <!-- ============ 面板 5：教材对照 ============ -->
+  <section id="panel-book" class="hidden">
+    <div class="card">
+      <h2>《C程序设计（第五版）》章节目录</h2>
+      <p class="hint">
+        谭浩强著，清华大学出版社，第 5 版（2017）。下面是全书 10 章的脉络，标了 <b>★</b> 的是期末重点，
+        点了会跳到本页对应的练手内容。
+      </p>
+      <div id="bookList"></div>
+    </div>
+
+    <div class="card">
+      <h2>课本里最容易忽略的三点</h2>
+      <p class="hint">都是从原文里摘出来的、书上讲了但很多人扫过去就忘的地方。</p>
+
+      <div class="pit">
+        <div class="pit-head"><span><span class="idx">1.</span>指针不是「地址」，是「带类型的地址」</span><span>▾</span></div>
+        <div class="pit-body">
+          <p class="why">
+            书第 8.1 节讲得很清楚：一个地址型数据包含三个信息 —— 内存编号（纯地址）、它本身的指针类型、以及<b>它指向的是什么类型的数据</b>（基类型）。
+            所以 <code>&amp;a</code>（int）和 <code>&amp;b</code>（float）哪怕存的是同一个编号，也是<b>不同的</b>地址。
+            这解释了为什么 <code>int *p; p = &amp;b;</code> 是错的 —— 类型不匹配，不是「值不对」。
+          </p>
+          <pre class="bad"><code>int   a = 1;
+float b = 1.0f;
+int  *p = &amp;a;   /* 合法 */
+int  *q = &amp;b;   /* 类型不匹配，编译器会警告 */</code></pre>
+        </div>
+      </div>
+
+      <div class="pit">
+        <div class="pit-head"><span><span class="idx">2.</span>sizeof("C program") 是 10 不是 9</span><span>▾</span></div>
+        <div class="pit-body">
+          <p class="why">
+            书第 6.3.4 节：<code>"C program"</code> 有 9 个可见字符，但系统会在末尾<b>自动补一个 <code>'\0'</code></b>，
+            所以它占 10 个字节。也就是说 <code>sizeof("C program") == 10</code>，而 <code>strlen("C program") == 9</code>。
+            这两个数差 1，是考试里最常出的送分（送命）题。
+          </p>
+          <pre class="good"><code>#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+int main(void) {
+    printf("%zu\n", sizeof("C program"));   /* 10 */
+    printf("%zu\n", strlen("C program"));   /* 9  */
+    return 0;
+}</code></pre>
+        </div>
+      </div>
+
+      <div class="pit">
+        <div class="pit-head"><span><span class="idx">3.</span>动态链表要「多开一个结点」然后不要它</span><span>▾</span></div>
+        <div class="pit-body">
+          <p class="why">
+            书第 9.4.3 节例 9.9 建链表的写法：每轮循环都 <code>malloc</code> 一个新结点、读入数据，
+            <b>读到学号为 0 才退出</b>。注意退出时那个结点<b>已经分配了但不在链表里</b> —— 书上的原话是「虽然 p1 指向新开辟的结点，但从链表中无法找到该结点」。
+            这是教材示例的写法特点：用「多开一个再丢弃」来简化循环结构，代价是泄漏了一个结点。
+          </p>
+          <pre class="bad"><code>/* 教材例 9.9 的结构（简化） */
+p1 = p2 = (struct Student *)malloc(LEN);
+scanf("%ld,%f", &amp;p1-&gt;num, &amp;p1-&gt;score);
+head = NULL;
+while (p1-&gt;num != 0) {
+    n = n + 1;
+    if (n == 1) head = p1;
+    else        p2-&gt;next = p1;
+    p2 = p1;
+    p1 = (struct Student *)malloc(LEN);   /* 多开一个 */
+    scanf("%ld,%f", &amp;p1-&gt;num, &amp;p1-&gt;score);
+}
+p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code></pre>
+          <p class="why">
+            自己写时更稳妥的做法是：<b>先读数据，确认有效再 malloc</b>，或者退出循环时把多余的结点 <code>free</code> 掉。
+            本仓库 <code>c-src/linked_list.c</code> 用的是「读一个值 → 需要才分配」的写法，不会留下悬空结点。
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <footer>
     纯前端 · 零依赖 · c-src 四个文件经 gcc 16.2.0 编译验证<br>
-    「自测」题的解析偏向解释「为什么」，而不是只给答案
+    「自测」题的解析偏向解释「为什么」，而不是只给答案<br>
+    章节脉络与页码引自谭浩强《C程序设计（第五版）》（清华大学出版社，2017）
   </footer>
 </div>
 
@@ -485,6 +565,23 @@
       ],
       ans: 3,
       why: "<b>栈 LIFO</b>（后进先出，像叠盘子），<b>队列 FIFO</b>（先进先出，像排队）。两者都可以用数组或链表实现，跟存储方式无关，也跟元素类型无关。"
+    },
+    {
+      q: "<code>sizeof(\"C program\")</code> 和 <code>strlen(\"C program\")</code> 分别是多少？",
+      opts: ["都是 9", "都是 10", "10 和 9", "9 和 10"],
+      ans: 2,
+      why: "教材 6.3.4 节专门强调了这点：<code>\"C program\"</code> 有 9 个可见字符，但系统会<b>自动在末尾补一个 <code>'\\0'</code></b>，所以它占 10 个字节，<code>sizeof</code> 返回 10；而 <code>strlen</code> 数到 <code>'\\0'</code> 就停，返回 9。<b>永远差 1</b>，这是最经典的送命题。"
+    },
+    {
+      q: "教材第 8 章说「指针是带类型的地址」，这意味着什么？",
+      opts: [
+        "指针就是一个整数，存的是内存编号",
+        "不同类型的指针可以随意互相赋值",
+        "指针的地址里既含内存编号，也含它指向的数据类型信息",
+        "指针变量必须先 malloc 才能使用"
+      ],
+      ans: 2,
+      why: "书 8.1 节原话：地址「包括位置信息（内存编号）和它所指向的数据的类型信息」。所以 <code>&amp;a</code>（int）和 <code>&amp;b</code>（float）即使编号相同也是<b>不同的地址</b>。这也解释了为什么 <code>int *p; p = &amp;b;</code> 是错的 —— 不是值不对，是<b>类型不匹配</b>。"
     }
   ];
 
@@ -522,7 +619,8 @@
     pitfalls: document.getElementById("panel-pitfalls"),
     quiz: document.getElementById("panel-quiz"),
     list: document.getElementById("panel-list"),
-    codes: document.getElementById("panel-codes")
+    codes: document.getElementById("panel-codes"),
+    book: document.getElementById("panel-book")
   };
 
   tabs.forEach(function (t) {
@@ -537,7 +635,55 @@
   });
 
   /* ============================================================
-     五、渲染易错点
+     五、教材章节脉络（对应谭浩强《C程序设计》第五版目录）
+     ============================================================ */
+  var BOOK = [
+    { ch: 1, title: "程序设计和C语言", pages: "1–14", star: false,
+      points: "程序与算法的关系、C 语言发展史、最简单的 C 程序结构、运行 C 程序的四个步骤（编辑→编译→连接→运行）" },
+    { ch: 2, title: "算法——程序的灵魂", pages: "15–36", star: false,
+      points: "算法的五个特性（有穷性、确定性、有零个或多个输入、有一个或多个输出、有效性）、流程图、N-S 图、伪代码、结构化程序设计" },
+    { ch: 3, title: "最简单的C程序设计——顺序程序设计", pages: "37–82", star: true,
+      points: "数据类型（int/char/float/double）、常量与变量、自增自减、混合运算与类型转换、printf 格式控制、scanf 的 & 与格式串陷阱" },
+    { ch: 4, title: "选择结构程序设计", pages: "83–109", star: true,
+      points: "if / else 配对、关系与逻辑运算符优先级、条件运算符 ?:、switch 的 break 与穿透、switch 只能对整型/字符型" },
+    { ch: 5, title: "循环结构程序设计", pages: "110–138", star: true,
+      points: "while / do-while / for 三者差异（do-while 至少执行一次）、循环嵌套、break 与 continue 的区别" },
+    { ch: 6, title: "利用数组处理批量数据", pages: "139–166", star: true,
+      points: "一维/二维数组定义与初始化、下标从 0 开始、字符数组与字符串结束标志 '\\0'、strlen 与 sizeof 的差别、常用字符串函数" },
+    { ch: 7, title: "用函数实现模块化程序设计", pages: "167–216", star: true,
+      points: "函数定义与调用、形参与实参的值传递、函数原型声明、递归调用、数组名作参数退化为指针、局部变量与全局变量、变量存储类别（auto/static/register/extern）" },
+    { ch: 8, title: "善于利用指针", pages: "217–292", star: true,
+      points: "指针是「带类型的地址」、指针变量定义与引用、指针作函数参数、指针与数组（a[i] 等价 *(a+i)）、指针与字符串、函数指针、指针数组、动态内存分配 malloc/free" },
+    { ch: 9, title: "用户自己建立数据类型", pages: "293–330", star: true,
+      points: "结构体定义与引用、结构体数组与指针、链表（静态链表与动态链表）、共用体 union、枚举 enum、typedef" },
+    { ch: 10, title: "对文件的输入输出", pages: "331–356", star: false,
+      points: "文件指针 FILE *、fopen/fclose、字符与字符串读写、格式化读写、二进制读写、文件定位 fseek/ftell、出错检测" }
+  ];
+
+  var bookList = document.getElementById("bookList");
+  BOOK.forEach(function (b) {
+    var row = document.createElement("div");
+    row.className = "pit";
+
+    var head = document.createElement("div");
+    head.className = "pit-head";
+    head.innerHTML =
+      '<span><span class="idx">' + (b.star ? "★" : "&nbsp;") + "</span>" +
+      "第 " + b.ch + " 章　" + b.title + "</span>" +
+      '<span style="color:var(--muted);font-weight:400;font-size:12px">p.' + b.pages + " ▾</span>";
+    head.addEventListener("click", function () { row.classList.toggle("open"); });
+
+    var body = document.createElement("div");
+    body.className = "pit-body";
+    body.innerHTML = '<p class="why">' + b.points + "</p>";
+
+    row.appendChild(head);
+    row.appendChild(body);
+    bookList.appendChild(row);
+  });
+
+  /* ============================================================
+     六、渲染易错点
      ============================================================ */
   function esc(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -568,7 +714,7 @@
   });
 
   /* ============================================================
-     六、自测
+     七、自测
      ============================================================ */
   var quizList = document.getElementById("quizList");
   var qDoneEl = document.getElementById("qDone");
@@ -644,7 +790,7 @@
   document.getElementById("qReset").addEventListener("click", renderQuiz);
 
   /* ============================================================
-     七、链表演示
+     八、链表演示
      ============================================================ */
   var nodeRow = document.getElementById("nodeRow");
   var listLog = document.getElementById("listLog");
@@ -752,7 +898,7 @@
   });
 
   /* ============================================================
-     八、核心代码渲染
+     九、核心代码渲染
      ============================================================ */
   var codeTabs = document.getElementById("codeTabs");
   var codeView = document.getElementById("codeView");
@@ -773,7 +919,7 @@
   });
 
   /* ============================================================
-     九、启动
+     十、启动
      ============================================================ */
   renderQuiz();
   renderNodes(-1, "");
