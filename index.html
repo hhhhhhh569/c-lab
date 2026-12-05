@@ -335,13 +335,42 @@
   .cmp-table td.na { color: var(--muted); background: #12161e; }
   .cmp-table td.stable { color: var(--ok); }
   .cmp-table td.unstable { color: var(--warn); }
+  .cmp-table td.hi { color: var(--accent); font-weight: 600; }
+  .cmp-table thead th.hi { color: var(--accent); }
+
+  /* ---------- KMP ---------- */
+  .kmp-ch {
+    background: var(--panel2);
+    border: 1px solid #33405a;
+    color: var(--text);
+    min-width: 38px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    text-align: center;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    position: relative;
+    margin-top: 18px;
+    transition: .18s;
+  }
+  .kmp-ch::after {
+    content: attr(data-idx);
+    position: absolute;
+    top: -16px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .kmp-ch.done { border-color: var(--ok); background: #12291b; }
+  .kmp-ch.cur { border-color: var(--accent); background: #17243a; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>C Lab · C 语言与数据结构练习台</h1>
-    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + C 教材脉络 + 数据结构八章。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
+    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + C 教材脉络 + 数据结构八章 + KMP 手算。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿；本页代码是它们的节选。</p>
   </header>
 
   <nav class="tabs">
@@ -351,6 +380,7 @@
     <button class="tab" data-panel="codes">核心代码</button>
     <button class="tab" data-panel="book">C 教材</button>
     <button class="tab" data-panel="ds">数据结构</button>
+    <button class="tab" data-panel="kmp">KMP</button>
   </nav>
 
   <!-- ============ 面板 1：易错点 ============ -->
@@ -512,6 +542,54 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
       <h2>二叉树必须记住的几个数</h2>
       <p class="hint">这些是选择题的高频计算点，来源是王道第 5 章「二叉树的概念」一节。</p>
       <div id="treeFacts"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 7：KMP 手算 ============ -->
+  <section id="panel-kmp" class="hidden">
+    <div class="card">
+      <h2>KMP 的 next / nextval 手算</h2>
+      <p class="hint">
+        输入模式串，点「下一步」一步一步看 next 和 nextval 是怎么算出来的。
+        采用王道教材的约定：<b>下标从 1 开始</b>，<code>next[1] = 0</code>。若你的教材从 0 开始编号，整体减 1。
+      </p>
+
+      <div class="demo-row">
+        <input type="text" id="kmpInput" value="abaabcaba" placeholder="模式串" style="width:180px">
+        <button class="btn" id="kmpLoad">加载</button>
+        <button class="btn ghost" id="kmpPrev">上一步</button>
+        <button class="btn ghost" id="kmpNext">下一步</button>
+        <button class="btn ghost" id="kmpAll">全部展开</button>
+      </div>
+
+      <div class="demo-row" id="kmpPresets"></div>
+
+      <div class="node-row" id="kmpChars" style="align-items:flex-end"></div>
+
+      <div style="overflow-x:auto;margin:18px 0">
+        <table class="cmp-table" id="kmpTable"></table>
+      </div>
+
+      <div class="explain show" id="kmpExplain" style="margin-top:0"></div>
+    </div>
+
+    <div class="card">
+      <h2>手算三步，别硬背公式</h2>
+      <p class="hint">考场上推 next，只做这一件事：<b>看当前字符之前那一段，找它的最长相等前后缀长度 L，next 就是 L+1</b>。</p>
+      <p class="why">
+        <b>第 1 步</b>：写下 <code>next[1] = 0</code>（规定，记住就行）。<br>
+        <b>第 2 步</b>：算 <code>next[j]</code>（j≥2）时，只盯住 <code>p1…p(j-1)</code> 这一段，问：它的<b>前缀</b>和<b>后缀</b>最长能对上几个字符？设长度为 L。<br>
+        <b>第 3 步</b>：<code>next[j] = L + 1</code>。L = 0 时 next = 1，就是「从头重新比」。
+      </p>
+      <p class="why">
+        <b>一个反直觉的点</b>：next[j] 跟第 j 个字符<b>本身是什么完全无关</b>。它只描述「前 j-1 个字符的结构」。
+        所以哪怕你把最后一个字符改掉，next 数组一个数都不会变 —— 但 nextval 会变，因为 nextval 要比「这个字符和它该跳到的那个字符是否相同」。
+      </p>
+      <p class="why">
+        <b>nextval 怎么来</b>：<code>nextval[1] = 0</code>；对 j≥2，若 <code>p[j] != p[next[j]]</code>，则 <code>nextval[j] = next[j]</code>；
+        若相等，则 <code>nextval[j] = nextval[next[j]]</code>（继续往前借，直到不相等或到 1 为止）。
+        直觉是：既然跳过去那个字符跟我一样，跳过去也必然失配，那就再往前跳一格。
+      </p>
     </div>
   </section>
 
@@ -685,7 +763,8 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
     list: document.getElementById("panel-list"),
     codes: document.getElementById("panel-codes"),
     book: document.getElementById("panel-book"),
-    ds: document.getElementById("panel-ds")
+    ds: document.getElementById("panel-ds"),
+    kmp: document.getElementById("panel-kmp")
   };
 
   tabs.forEach(function (t) {
@@ -1109,11 +1188,238 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   });
 
   /* ============================================================
-     十三、启动
+     十三、KMP：next / nextval 手算演示
+     说明：按「定义」直接算——next[j] = 前 j-1 个字符的最长相等前后缀长度 + 1。
+          刻意不写教材里那套 next[j+1] = next[j]+1 的递推，因为手算时人用的是定义。
+     ============================================================ */
+
+  // 求 p[1..j-1]（1-based）的最长相等前后缀长度 L，返回 { len, prefix, suffix }
+  function longestBorder(p, j) {
+    // p 是 1-based 数组，p[1..n]；考察区间 p[1..j-1]，长度 m = j-1
+    var m = j - 1;
+    var best = 0;
+    var bestPrefix = "";
+    var bestSuffix = "";
+    // 真前缀/真后缀长度 k 最大为 m-1
+    for (var k = m - 1; k >= 1; k--) {
+      var pre = "";
+      var suf = "";
+      for (var a = 1; a <= k; a++) pre += p[a];
+      for (var b = m - k + 1; b <= m; b++) suf += p[b];
+      if (pre === suf) {
+        best = k;
+        bestPrefix = pre;
+        bestSuffix = suf;
+        break;
+      }
+    }
+    return { len: best, prefix: bestPrefix, suffix: bestSuffix };
+  }
+
+  // 计算 next 与 nextval，并生成逐步讲解
+  function buildKmp(raw) {
+    // 去空白，转 1-based 数组
+    var s = String(raw).replace(/\s+/g, "");
+    var n = s.length;
+    if (n === 0) return null;
+
+    var p = [""];              // p[1..n]
+    for (var i = 0; i < n; i++) p.push(s.charAt(i));
+
+    var next = new Array(n + 1).fill(0);
+    var nextval = new Array(n + 1).fill(0);
+    var steps = [];
+
+    next[1] = 0;
+    steps.push({
+      j: 1,
+      text: "<b>next[1] = 0</b>。这是规定：第 1 个字符就失配，说明主串这一位不可能起头，主串和模式串一起右移一位。这一格不需要推导，记死。"
+    });
+
+    for (var j = 2; j <= n; j++) {
+      var bd = longestBorder(p, j);
+      var seg = "";
+      for (var q = 1; q <= j - 1; q++) seg += p[q];
+
+      var text;
+      if (bd.len === 0) {
+        text = "看 <code>p1…p" + (j - 1) + "</code> = <code>" + esc(seg) + "</code>：找不到任何相等的真前缀和真后缀，" +
+               "所以最长相等前后缀长度 <b>L = 0</b>，<code>next[" + j + "] = 0 + 1 = <b>1</b></code>。（含义：没有可借的结构，回到模式串第 1 个字符重比。）";
+      } else {
+        text = "看 <code>p1…p" + (j - 1) + "</code> = <code>" + esc(seg) + "</code>：" +
+               "真前缀 <code>" + esc(bd.prefix) + "</code> 和真后缀 <code>" + esc(bd.suffix) + "</code> 相同，长度 <b>L = " + bd.len + "</b>，" +
+               "所以 <code>next[" + j + "] = " + bd.len + " + 1 = <b>" + (bd.len + 1) + "</b></code>。" +
+               "（含义：失配后可以直接把模式串第 " + (bd.len + 1) + " 个字符对到主串当前位置，前 " + bd.len + " 个字符不用重比。）";
+      }
+
+      next[j] = bd.len + 1;
+      steps.push({ j: j, text: text });
+    }
+
+    for (var v = 1; v <= n; v++) {
+      if (v === 1) { nextval[1] = 0; continue; }
+      var nj = next[v];
+      if (p[v] !== p[nj]) {
+        nextval[v] = nj;
+      } else {
+        nextval[v] = nextval[nj];
+      }
+    }
+
+    return { s: s, p: p, n: n, next: next, nextval: nextval, steps: steps };
+  }
+
+  var kmpState = { data: null, at: 0 };
+
+  var kmpInput = document.getElementById("kmpInput");
+  var kmpChars = document.getElementById("kmpChars");
+  var kmpTable = document.getElementById("kmpTable");
+  var kmpExplain = document.getElementById("kmpExplain");
+
+  function renderKmp() {
+    var d = kmpState.data;
+    kmpChars.innerHTML = "";
+    kmpTable.innerHTML = "";
+
+    // 表头：第一格留空，后面依次是 j = 1..n
+    var thead = document.createElement("thead");
+    var hr = document.createElement("tr");
+    var th0 = document.createElement("th");
+    th0.textContent = "";
+    hr.appendChild(th0);
+    for (var h = 1; h <= d.n; h++) {
+      var th = document.createElement("th");
+      th.textContent = h;
+      hr.appendChild(th);
+    }
+    thead.appendChild(hr);
+    kmpTable.appendChild(thead);
+
+    // 四行：p[j] / next / nextval
+    var tbody = document.createElement("tbody");
+
+    function addRow(label) {
+      var tr = document.createElement("tr");
+      var td0 = document.createElement("td");
+      td0.textContent = label;
+      tr.appendChild(td0);
+      tbody.appendChild(tr);
+      return tr;
+    }
+
+    var rowCh = addRow("字符 p[j]");
+    var rowNext = addRow("next[j]");
+    var rowNv = addRow("nextval[j]");
+
+    for (var j = 1; j <= d.n; j++) {
+      var revealed = j <= kmpState.at;
+
+      var tdC = document.createElement("td");
+      tdC.textContent = d.p[j];
+      if (revealed) tdC.className = "stable";
+      rowCh.appendChild(tdC);
+
+      var tdN = document.createElement("td");
+      tdN.textContent = revealed ? d.next[j] : "?";
+      if (revealed) tdN.className = "hi";
+      rowNext.appendChild(tdN);
+
+      var tdV = document.createElement("td");
+      tdV.textContent = revealed ? d.nextval[j] : "?";
+      if (revealed) tdV.className = "hi";
+      rowNv.appendChild(tdV);
+    }
+
+    kmpTable.appendChild(tbody);
+
+    for (var c = 1; c <= d.n; c++) {
+      var el = document.createElement("span");
+      el.className = "kmp-ch";
+      el.setAttribute("data-idx", c);
+      el.textContent = d.p[c];
+      if (c < kmpState.at) el.classList.add("done");
+      else if (c === kmpState.at) el.classList.add("cur");
+      kmpChars.appendChild(el);
+    }
+
+    if (kmpState.at >= 1 && kmpState.at <= d.steps.length) {
+      var st = d.steps[kmpState.at - 1];
+      kmpExplain.innerHTML = "<b>第 " + st.j + " 步（算 next[" + st.j + "]）：</b>" + st.text;
+    } else {
+      kmpExplain.innerHTML = "点「下一步」开始推导。";
+    }
+  }
+
+  function loadKmp(raw) {
+    var d = buildKmp(raw);
+    if (!d) {
+      kmpExplain.innerHTML = "<b>模式串不能为空。</b>";
+      return;
+    }
+    if (d.n > 24) {
+      kmpExplain.innerHTML = "<b>太长了</b>：超过 24 个字符就没法在屏幕上横向展开，请换短一点的串。";
+      return;
+    }
+    kmpState.data = d;
+    kmpState.at = 0;
+    // 同步输入框显示（去掉空白的版本）
+    kmpInput.value = d.s;
+    renderKmp();
+  }
+
+  document.getElementById("kmpLoad").addEventListener("click", function () {
+    loadKmp(kmpInput.value);
+  });
+  kmpInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") loadKmp(kmpInput.value);
+  });
+
+  document.getElementById("kmpNext").addEventListener("click", function () {
+    if (!kmpState.data) return;
+    if (kmpState.at < kmpState.data.steps.length) {
+      kmpState.at += 1;
+      renderKmp();
+    }
+  });
+
+  document.getElementById("kmpPrev").addEventListener("click", function () {
+    if (!kmpState.data) return;
+    if (kmpState.at > 0) {
+      kmpState.at -= 1;
+      renderKmp();
+    }
+  });
+
+  document.getElementById("kmpAll").addEventListener("click", function () {
+    if (!kmpState.data) return;
+    kmpState.at = kmpState.data.steps.length;
+    renderKmp();
+  });
+
+  (function buildKmpPresets() {
+    var box = document.getElementById("kmpPresets");
+    var list = ["abaabcaba", "ababaa", "aabaabaaa", "abcabcaa", "aaaaa"];
+    var title = document.createElement("span");
+    title.className = "empty-note";
+    title.textContent = "试试这些：";
+    box.appendChild(title);
+    list.forEach(function (s) {
+      var b = document.createElement("button");
+      b.className = "btn ghost";
+      b.textContent = s;
+      b.style.fontFamily = '"Cascadia Code", Consolas, monospace';
+      b.addEventListener("click", function () { loadKmp(s); });
+      box.appendChild(b);
+    });
+  })();
+
+  /* ============================================================
+     十四、启动
      ============================================================ */
   renderQuiz();
   renderNodes(-1, "");
   showCode(0);
+  loadKmp("abaabcaba");
 })();
 </script>
 </body>
