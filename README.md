@@ -48,7 +48,7 @@ GitHub 上排序可视化一类的项目已经有几万个，大多是「看动�
 
 **2. 自测（48 题 / 48 个知识点）**
 
-题库在 `data/questions.json`，**加题只需往 JSON 里追加一条，不用改 HTML**。
+题库在 `data/questions.json`，**加题只需往 JSON 里追加一条，不用碰页面代码**（改完跑一次 `node tools/build.js` 重新生成 `index.html`）。
 
 每道题带 `id / topic / difficulty / options / answer / explain` 七个字段：
 - `topic` 指向 `topics` 里的知识点，进度条按它统计
@@ -147,7 +147,7 @@ gcc -Wall -Wextra -std=c11 linked_list.c -o linked_list
 
 **所有文件都在 gcc 16.2.0 下用 `-Wall -Wextra` 编译，零警告，运行时 `assert` 全部通过。**
 
-一键验证全部五项（C 编译 + 题库 + 页面结构 + 练习闭环逻辑 + KMP 对拍）：
+一键验证全部六项（构建一致性 + C 编译 + 题库 + 页面结构 + 练习闭环逻辑 + KMP 对拍）：
 
 ```bash
 bash verify.sh
@@ -156,12 +156,37 @@ bash verify.sh
 拆开跑：
 
 ```bash
-gcc -Wall -Wextra -std=c11 c-src/*.c   # 单独看某个文件
-node tools/check-questions.js          # 题库：字段、id 唯一、答案分布、章节覆盖
-node tools/check-index.js              # 页面：JS 语法、DOM id、模块完整性、括号配平
-node tools/test-p0.js                  # 练习闭环：抽题/错题本/掌握度/Godbolt 编码
-node tools/test-kmp.js                 # KMP：8 组已知答案 + 1092 个串交叉验证
+node tools/build.js --check             # 构建一致性：index.html == 模板 + 题库
+gcc -Wall -Wextra -std=c11 c-src/*.c    # 单独看某个文件
+node tools/check-questions.js           # 题库：字段、id 唯一、答案分布、章节覆盖
+node tools/check-index.js               # 页面：JS 语法、DOM id、内联题库、括号配平
+node tools/test-p0.js                   # 练习闭环：抽题/错题本/掌握度/Godbolt 编码
+node tools/test-kmp.js                  # KMP：8 组已知答案 + 1092 个串交叉验证
 ```
+
+## 源码结构与构建
+
+`index.html` 是**构建产物**，不要直接改它——下次构建会被覆盖。
+
+```
+data/questions.json          题库，唯一数据源（加题只改这个）
+src/index.template.html      页面模板，用占位符 __BANK_JSON__ 标出题库插入点
+tools/build.js               构建脚本：模板 + 题库 → index.html
+index.html                   产物，题库已内联，自包含
+```
+
+```bash
+node tools/build.js          # 重新生成 index.html
+node tools/build.js --check  # 只校验「产物是否等于重建结果」，CI 用
+```
+
+`verify.sh` 的第一步就是 `--check`：如果你改了 JSON 或模板却忘了构建，它会直接报错，不会把旧题库静默上线。
+
+### 为什么要有构建这一步
+
+浏览器把 `file://` 当成**不透明源**，禁止页面 `fetch` 本地文件（`mode: 'no-cors'` 也没用，只会拿到读不出内容的 opaque 响应）。所以「运行时分文件加载题库」和「双击即用」不能共存。改成构建期内联后两边都满足：源码里题库仍是独立 JSON，产物是自包含单文件。
+
+顺带解决了另一个问题：内联时把 `</` 转义成 `<\/`，防止题库文本里出现 `</script>` 提前闭合脚本块。
 
 ## 加一道题怎么做
 
@@ -170,16 +195,21 @@ node tools/test-kmp.js                 # KMP：8 组已知答案 + 1092 个串�
 1. 在 `topics` 里加一个知识点（或复用一个已有的），拿到它的 `id`
 2. 在 `questions` 里追加一条，`topic` 填那个 id，`answer` 是正确选项的下标（0~3）
 3. 跑 `node tools/check-questions.js`——它会拦住字段缺失、id 重复、答案越界、选项重复、答案位置过度集中、题干里未转义的 `<` `>`
+4. 跑 `node tools/build.js` 重新生成 `index.html`
 
-页面下次打开就会自动带上这道题，进度条上的知识点总数也会跟着变。
+进度条上的知识点总数是从题库算出来的，会自动跟着变。
 
-## 本地预览注意
+## 怎么打开
 
-直接双击 `index.html` 会**看不到题目**——浏览器出于安全限制，禁止 `file://` 页面用 `fetch` 读本地 JSON。解决：起个本地服务器，或直接看线上版本。
+**直接双击 `index.html`** 就行——题库已内联，不依赖任何网络或本地服务器，离线也能用。
+
+如果想在改源码时边改边看，再起个本地服务器（改 `src/` 后仍需跑一次构建）：
 
 ```bash
-npx serve .        # 然后开 http://localhost:3000
+npx serve .        # 或 python -m http.server 8000
 ```
+
+> 勘误：本项目在 2026-12-05 早些时候曾把题库拆成独立 JSON 用 `fetch` 加载，那一版的 `index.html` 双击打开会看不到题目。现已改为构建期内联，双击可用。
 
 ## 几个值得留意的实现点
 
