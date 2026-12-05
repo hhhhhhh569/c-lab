@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>C Lab · C 语言与数据结构练习台</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>C Lab · C 语言与数据结构练习台</h1>
+    <p class="sub">易错点对照 + 选择题自测 + 链表动手玩 + C 教材脉络 + 数据结构八章 + KMP 手算。题库源在 <code>data/questions.json</code>，构建时内联进本文件（所以双击也能用），加题改 JSON 再跑 <code>npm run build</code>。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿。</p>
+  </header>
+
+  <!-- ============ 顶部：知识点进度 + 全站搜索 ============ -->
+  <div class="topbar">
+    <div class="mastery">
+      <span>已掌握 <b id="mDone">0</b> / <b id="mTotal">0</b> 个知识点</span>
+      <span class="bar"><div id="mBar"></div></span>
+      <button class="btn ghost" id="mReset" style="padding:5px 11px;font-size:12px">清零</button>
+    </div>
+    <div class="searchbox">
+      <input type="text" id="searchInput" placeholder="搜索知识点 / 题目 / 代码注释…">
+      <button class="btn ghost" id="searchClear" style="display:none;padding:7px 12px;font-size:12.5px">清空</button>
+    </div>
+  </div>
+  <div id="searchHits"></div>
+
+  <nav class="tabs">
+    <button class="tab active" data-panel="pitfalls">易错点</button>
+    <button class="tab" data-panel="quiz">自测</button>
+    <button class="tab" data-panel="list">链表演示</button>
+    <button class="tab" data-panel="codes">核心代码</button>
+    <button class="tab" data-panel="book">C 教材</button>
+    <button class="tab" data-panel="ds">数据结构</button>
+    <button class="tab" data-panel="kmp">KMP</button>
+  </nav>
+
+  <!-- ============ 面板 1：易错点 ============ -->
+  <section id="panel-pitfalls">
+    <div class="card">
+      <h2>指针与内存的五个坑</h2>
+      <p class="hint">点开每一条看「错误写法 → 为什么错 → 正确写法」。这些是考试和作业里最容易扣分的地方。</p>
+      <div id="pitList"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 2：自测 ============ -->
+  <section id="panel-quiz" class="hidden">
+    <div class="card">
+      <div class="modes">
+        <span class="lbl2">抽题</span>
+        <select id="modeSelect">
+          <option value="random10">随机 10 题</option>
+          <option value="chapter">按章节</option>
+          <option value="wrong">只抽错题</option>
+          <option value="all">全部题目</option>
+        </select>
+        <select id="chapterSelect" style="display:none"></select>
+        <button class="btn" id="qStart">开始</button>
+        <span class="lbl2" id="modeHint" style="margin-left:6px"></span>
+      </div>
+
+      <div class="score-bar">
+        <span>进度 <b id="qDone">0</b> / <b id="qTotal">0</b></span>
+        <div class="progress"><div id="qBar"></div></div>
+        <span>答对 <b id="qRight">0</b></span>
+        <span>错题本 <b id="qWrongN">0</b></span>
+        <button class="btn ghost" id="qReset">重做本组</button>
+      </div>
+      <div id="quizList"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 3：链表演示 ============ -->
+  <section id="panel-list" class="hidden">
+    <div class="card">
+      <h2>单链表动手玩</h2>
+      <p class="hint">试试头插和尾插，观察顺序差异；删除元素时注意头结点被删的情况。</p>
+
+      <div class="demo-row">
+        <input type="text" id="pushVal" placeholder="数值" value="1">
+        <button class="btn" id="btnFront">头插</button>
+        <button class="btn ghost" id="btnBack">尾插</button>
+        <button class="btn ghost" id="btnDel">按值删除</button>
+        <button class="btn ghost" id="btnRev">反转</button>
+        <button class="btn ghost" id="btnClear">清空</button>
+      </div>
+
+      <div class="node-row" id="nodeRow"></div>
+      <div class="log" id="listLog">（操作日志会显示在这里）</div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 4：核心代码 ============ -->
+  <section id="panel-codes" class="hidden">
+    <div class="card">
+      <h2>五个可编译的核心实现</h2>
+      <p class="hint">每段都能单独编译运行，带 assert 自测。建议复制到自己电脑上编译一遍，改改看。</p>
+      <div class="demo-row" id="codeTabs"></div>
+      <div class="code-ops" id="codeOps"></div>
+      <div id="codeView"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 5：教材对照 ============ -->
+  <section id="panel-book" class="hidden">
+    <div class="card">
+      <h2>《C程序设计（第五版）》章节目录</h2>
+      <p class="hint">
+        谭浩强著，清华大学出版社，第 5 版（2017）。下面是全书 10 章的脉络，标了 <b>★</b> 的是期末重点，
+        点了会跳到本页对应的练手内容。
+      </p>
+      <div id="bookList"></div>
+    </div>
+
+    <div class="card">
+      <h2>课本里最容易忽略的三点</h2>
+      <p class="hint">都是从原文里摘出来的、书上讲了但很多人扫过去就忘的地方。</p>
+
+      <div class="pit">
+        <div class="pit-head"><span><span class="idx">1.</span>指针不是「地址」，是「带类型的地址」</span><span>▾</span></div>
+        <div class="pit-body">
+          <p class="why">
+            书第 8.1 节讲得很清楚：一个地址型数据包含三个信息 —— 内存编号（纯地址）、它本身的指针类型、以及<b>它指向的是什么类型的数据</b>（基类型）。
+            所以 <code>&amp;a</code>（int）和 <code>&amp;b</code>（float）哪怕存的是同一个编号，也是<b>不同的</b>地址。
+            这解释了为什么 <code>int *p; p = &amp;b;</code> 是错的 —— 类型不匹配，不是「值不对」。
+          </p>
+          <pre class="bad"><code>int   a = 1;
+float b = 1.0f;
+int  *p = &amp;a;   /* 合法 */
+int  *q = &amp;b;   /* 类型不匹配，编译器会警告 */</code></pre>
+        </div>
+      </div>
+
+      <div class="pit">
+        <div class="pit-head"><span><span class="idx">2.</span>sizeof("C program") 是 10 不是 9</span><span>▾</span></div>
+        <div class="pit-body">
+          <p class="why">
+            书第 6.3.4 节：<code>"C program"</code> 有 9 个可见字符，但系统会在末尾<b>自动补一个 <code>'\0'</code></b>，
+            所以它占 10 个字节。也就是说 <code>sizeof("C program") == 10</code>，而 <code>strlen("C program") == 9</code>。
+            这两个数差 1，是考试里最常出的送分（送命）题。
+          </p>
+          <pre class="good"><code>#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+int main(void) {
+    printf("%zu\n", sizeof("C program"));   /* 10 */
+    printf("%zu\n", strlen("C program"));   /* 9  */
+    return 0;
+}</code></pre>
+        </div>
+      </div>
+
+      <div class="pit">
+        <div class="pit-head"><span><span class="idx">3.</span>动态链表要「多开一个结点」然后不要它</span><span>▾</span></div>
+        <div class="pit-body">
+          <p class="why">
+            书第 9.4.3 节例 9.9 建链表的写法：每轮循环都 <code>malloc</code> 一个新结点、读入数据，
+            <b>读到学号为 0 才退出</b>。注意退出时那个结点<b>已经分配了但不在链表里</b> —— 书上的原话是「虽然 p1 指向新开辟的结点，但从链表中无法找到该结点」。
+            这是教材示例的写法特点：用「多开一个再丢弃」来简化循环结构，代价是泄漏了一个结点。
+          </p>
+          <pre class="bad"><code>/* 教材例 9.9 的结构（简化） */
+p1 = p2 = (struct Student *)malloc(LEN);
+scanf("%ld,%f", &amp;p1-&gt;num, &amp;p1-&gt;score);
+head = NULL;
+while (p1-&gt;num != 0) {
+    n = n + 1;
+    if (n == 1) head = p1;
+    else        p2-&gt;next = p1;
+    p2 = p1;
+    p1 = (struct Student *)malloc(LEN);   /* 多开一个 */
+    scanf("%ld,%f", &amp;p1-&gt;num, &amp;p1-&gt;score);
+}
+p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code></pre>
+          <p class="why">
+            自己写时更稳妥的做法是：<b>先读数据，确认有效再 malloc</b>，或者退出循环时把多余的结点 <code>free</code> 掉。
+            本仓库 <code>c-src/linked_list.c</code> 用的是「读一个值 → 需要才分配」的写法，不会留下悬空结点。
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 6：数据结构（王道考研复习指导脉络） ============ -->
+  <section id="panel-ds" class="hidden">
+    <div class="card">
+      <h2>数据结构八章脉络</h2>
+      <p class="hint">
+        参照王道论坛《数据结构考研复习指导》（2027 版）的章节编排整理的八章骨架，标了 <b>★</b> 的是考研高频章节。
+        点开看每章的核心考点。
+      </p>
+      <div id="dsList"></div>
+    </div>
+
+    <div class="card">
+      <h2>八种内部排序算法对比</h2>
+      <p class="hint">
+        这张表是数据结构里最常考的一张表。灰底表示该格在教材里没有精确值（希尔排序取决于增量序列）。
+      </p>
+      <div style="overflow-x:auto">
+        <table class="cmp-table" id="sortTable"></table>
+      </div>
+      <p class="why" style="margin-top:14px">
+        <b>怎么记</b>：先记「不稳定」的四个——<b>简单选择、快速、希尔、堆</b>，剩下就都是稳定的。
+        再记「平均 O(n log n) 里只有归并稳定」。至于空间，只有<b>归并 O(n)</b>、<b>快排平均 O(log n)</b>，其余全是 O(1)。
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>二叉树必须记住的几个数</h2>
+      <p class="hint">这些是选择题的高频计算点，来源是王道第 5 章「二叉树的概念」一节。</p>
+      <div id="treeFacts"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 7：KMP 手算 ============ -->
+  <section id="panel-kmp" class="hidden">
+    <div class="card">
+      <h2>KMP 的 next / nextval 手算</h2>
+      <p class="hint">
+        输入模式串，点「下一步」一步一步看 next 和 nextval 是怎么算出来的。
+        采用王道教材的约定：<b>下标从 1 开始</b>，<code>next[1] = 0</code>。若你的教材从 0 开始编号，整体减 1。
+      </p>
+
+      <div class="demo-row">
+        <input type="text" id="kmpInput" value="abaabcaba" placeholder="模式串" style="width:180px">
+        <button class="btn" id="kmpLoad">加载</button>
+        <button class="btn ghost" id="kmpPrev">上一步</button>
+        <button class="btn ghost" id="kmpNext">下一步</button>
+        <button class="btn ghost" id="kmpAll">全部展开</button>
+      </div>
+
+      <div class="demo-row" id="kmpPresets"></div>
+
+      <div class="node-row" id="kmpChars" style="align-items:flex-end"></div>
+
+      <div style="overflow-x:auto;margin:18px 0">
+        <table class="cmp-table" id="kmpTable"></table>
+      </div>
+
+      <div class="explain show" id="kmpExplain" style="margin-top:0"></div>
+    </div>
+
+    <div class="card">
+      <h2>手算三步，别硬背公式</h2>
+      <p class="hint">考场上推 next，只做这一件事：<b>看当前字符之前那一段，找它的最长相等前后缀长度 L，next 就是 L+1</b>。</p>
+      <p class="why">
+        <b>第 1 步</b>：写下 <code>next[1] = 0</code>（规定，记住就行）。<br>
+        <b>第 2 步</b>：算 <code>next[j]</code>（j≥2）时，只盯住 <code>p1…p(j-1)</code> 这一段，问：它的<b>前缀</b>和<b>后缀</b>最长能对上几个字符？设长度为 L。<br>
+        <b>第 3 步</b>：<code>next[j] = L + 1</code>。L = 0 时 next = 1，就是「从头重新比」。
+      </p>
+      <p class="why">
+        <b>一个反直觉的点</b>：next[j] 跟第 j 个字符<b>本身是什么完全无关</b>。它只描述「前 j-1 个字符的结构」。
+        所以哪怕你把最后一个字符改掉，next 数组一个数都不会变 —— 但 nextval 会变，因为 nextval 要比「这个字符和它该跳到的那个字符是否相同」。
+      </p>
+      <p class="why">
+        <b>nextval 怎么来</b>：<code>nextval[1] = 0</code>；对 j≥2，若 <code>p[j] != p[next[j]]</code>，则 <code>nextval[j] = next[j]</code>；
+        若相等，则 <code>nextval[j] = nextval[next[j]]</code>（继续往前借，直到不相等或到 1 为止）。
+        直觉是：既然跳过去那个字符跟我一样，跳过去也必然失配，那就再往前跳一格。
+      </p>
+    </div>
+  </section>
+
+  <footer>
+    纯前端 · 零依赖 · c-src 五个文件经 gcc 16.2.0 编译验证<br>
+    「自测」题的解析偏向解释「为什么」，而不是只给答案<br>
+    C 部分章节引自谭浩强《C程序设计（第五版）》；数据结构脉络参照王道《数据结构考研复习指导》<br>
+    两本书的版权均归原作者与出版方，本仓库只引章节结构与知识点，不转载正文
+  </footer>
+</div>
+
+<!-- 源码入口。Vite 构建时会把下面的模块连同样式一起内联回单文件 index.html。 -->
+<script type="module" src="./main.js"></script>
+</body>
+</html>

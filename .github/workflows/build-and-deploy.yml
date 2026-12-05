@@ -1,0 +1,75 @@
+name: build-and-deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Pages 部署需要这两个权限；id-token 用于 deploy-pages 的 OIDC 校验
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一分支只保留最新一次部署，避免并发推送互相覆盖
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 先把「代码是否还能通过全部校验」和「产物是否与源码一致」查清楚，
+  # 不合格就不部署。这一步包含五个 C 文件的 gcc 编译和 KMP/抽题的对拍。
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 校验（构建一致性 + C 编译 + 题库 + core + ui）
+        run: bash verify.sh
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      # 只跑 vite build（不跑 publish.mjs）：CI 里不需要改写仓库根的文件，
+      # 部署用的就是 dist/ 里这份自包含的单文件。
+      - name: 构建
+        run: npm run build:vite
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    # 只有 main 上的推送（或手动触发）才部署；PR 只做构建校验
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

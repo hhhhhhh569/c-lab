@@ -1,0 +1,20 @@
+{
+  "name": "c-lab",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "C 语言与数据结构练习台：易错点、自测、链表演示、KMP 手算",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node tools/publish.mjs",
+    "build:vite": "vite build",
+    "publish": "node tools/publish.mjs",
+    "preview": "vite preview",
+    "verify": "bash verify.sh",
+    "check-build": "node tools/check-build.mjs"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

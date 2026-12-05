@@ -16,10 +16,14 @@ desktop.ini
 *.out
 a.out
 
-# 依赖 / 构建产物
+# 依赖与构建中间产物
 node_modules/
 dist/
 build/
+
+# 校验脚本的临时日志
+.gcc.log
+_*.txt
 
 # 日志
 *.log

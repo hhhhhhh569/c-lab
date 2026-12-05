@@ -1,0 +1,19 @@
+# 统一按 LF 入库，避免 Windows/Linux 之间 checkout 时换行来回变。
+#
+# 为什么需要它：仓库里同时提交了「源」和「构建产物 index.html」，
+# 而 verify.sh 第一步就会重算源码指纹、与产物里刻的比。如果换行因平台而异，
+# 同一份源码在两边会算出不同指纹，这个检查就会误报，最后只能被关掉。
+#
+# 显式 text=lf 之后，工作区（Windows 上）也是 LF，指纹稳定，比对可靠。
+* text=auto eol=lf
+
+# 二进制文件不要碰
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.ico binary
+*.exe binary
+*.o binary
+*.obj binary

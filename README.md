@@ -48,7 +48,7 @@ GitHub 上排序可视化一类的项目已经有几万个，大多是「看动�
 
 **2. 自测（48 题 / 48 个知识点）**
 
-题库在 `data/questions.json`，**加题只需往 JSON 里追加一条，不用碰页面代码**（改完跑一次 `node tools/build.js` 重新生成 `index.html`）。
+题库在 `data/questions.json`，**加题只需往 JSON 里追加一条，不用碰页面代码**（改完跑一次 `npm run build` 重新生成 `index.html`）。
 
 每道题带 `id / topic / difficulty / options / answer / explain` 七个字段：
 - `topic` 指向 `topics` 里的知识点，进度条按它统计
@@ -63,7 +63,7 @@ GitHub 上排序可视化一类的项目已经有几万个，大多是「看动�
 
 **4. 核心代码**
 
-页面上展示四段节选：单链表、顺序栈、循环队列、二叉搜索树。对应的完整可编译文件在 `c-src/` 下，共五个（另有 `pointers.c` 专门演示指针的五个坑）。
+页面上展示五段完整代码：单链表、顺序栈、循环队列、二叉搜索树、指针五个坑。它们**不是抄进 HTML 的字符串**，而是构建时直接从 `c-src/` 读原始 `.c` 文件注入的（Vite 的 `?raw`）——所以页面上看到的代码，和你 gcc 编译、`verify.sh` 跑的，永远是同一份文件，不可能对不上。
 
 每段代码上方有两个按钮：
 - **复制代码**——一键进剪贴板，粘到自己编辑器里就能编译
@@ -147,7 +147,7 @@ gcc -Wall -Wextra -std=c11 linked_list.c -o linked_list
 
 **所有文件都在 gcc 16.2.0 下用 `-Wall -Wextra` 编译，零警告，运行时 `assert` 全部通过。**
 
-一键验证全部六项（构建一致性 + C 编译 + 题库 + 页面结构 + 练习闭环逻辑 + KMP 对拍）：
+一键验证全部五项（构建一致性 + C 编译 + 题库 + core 纯函数 + ui 面板渲染）：
 
 ```bash
 bash verify.sh
@@ -156,46 +156,75 @@ bash verify.sh
 拆开跑：
 
 ```bash
-node tools/build.js --check             # 构建一致性：index.html == 模板 + 题库
+node tools/check-build.mjs     # 构建一致性：index.html == app/ + data/ 重建的结果
 gcc -Wall -Wextra -std=c11 c-src/*.c    # 单独看某个文件
-node tools/check-questions.js           # 题库：字段、id 唯一、答案分布、章节覆盖
-node tools/check-index.js               # 页面：JS 语法、DOM id、内联题库、括号配平
-node tools/test-p0.js                   # 练习闭环：抽题/错题本/掌握度/Godbolt 编码
-node tools/test-kmp.js                  # KMP：8 组已知答案 + 1092 个串交叉验证
+node tools/check-questions.js  # 题库：字段、id 唯一、答案分布、章节覆盖
+node tools/test-core.mjs       # core 纯函数：KMP、抽题、进度、搜索、高亮、Godbolt、链表
+node tools/test-ui.mjs         # ui 面板：表格行列数、四种抽题模式、错题本、进度条、搜索跳转
 ```
+
+`test-core.mjs` 和 `test-ui.mjs` 都**直接 import `app/` 下的模块**，测的就是页面上跑的那份代码，不是另抄一份。`test-ui.mjs` 在 DOM 桩上把面板真跑一遍，专门抓「表头 4 列、每行 5 格」这类只有渲染出来才看得见的错位。
 
 ## 源码结构与构建
 
-`index.html` 是**构建产物**，不要直接改它——下次构建会被覆盖。
+仓库分成**源码**和**产物**两层。根目录的 `index.html` 是构建产物，不要直接改它——下次构建会被覆盖。
 
 ```
-data/questions.json          题库，唯一数据源（加题只改这个）
-src/index.template.html      页面模板，用占位符 __BANK_JSON__ 标出题库插入点
-tools/build.js               构建脚本：模板 + 题库 → index.html
-index.html                   产物，题库已内联，自包含
+app/                     Vite 源码树（构建入口）
+├── index.html           页面骨架：head + body，无内联脚本
+├── styles.css           样式
+├── main.js              入口：把数据、纯函数与面板装配起来
+├── core/                纯函数，不碰 DOM，可直接在 Node 里单测
+│   ├── kmp.js           next / nextval 计算与逐步推导
+│   ├── quiz.js          抽题四种模式、判分、章节筛选
+│   ├── progress.js      错题本与知识点掌握度（存储通过参数注入）
+│   ├── list.js          链表模型：头插/尾插/删除/反转
+│   ├── search.js        搜索索引构建与 indexOf 扫描
+│   ├── highlight.js     C 语法着色（先分词再转义）
+│   ├── godbolt.js       Compiler Explorer 链接的编码与解码
+│   └── html.js          转义与关键词高亮
+├── ui/                  只做 DOM：把 core 的返回值画成页面
+└── data/                静态数据与题库装载
+data/questions.json      题库，唯一数据源（加题只改这个）
+c-src/*.c                完整可编译的 C 源码，构建时注入页面并高亮
+dist/                    构建中间产物（已 gitignore）
+index.html               产物，自包含单文件
 ```
 
 ```bash
-node tools/build.js          # 重新生成 index.html
-node tools/build.js --check  # 只校验「产物是否等于重建结果」，CI 用
+npm install                  # 首次
+npm run dev                  # 开发：热更新，改完自动刷新
+npm run build                # 构建并把 dist/index.html 发布到根目录
+npm run build:vite           # 只构建，不发布（CI 用）
+node tools/check-build.mjs   # 校验「产物是否等于重建结果」
 ```
 
-`verify.sh` 的第一步就是 `--check`：如果你改了 JSON 或模板却忘了构建，它会直接报错，不会把旧题库静默上线。
+`verify.sh` 的第一步就是 `check-build.mjs`：如果你改了 `app/` 或 `data/` 却忘了构建，它会直接报错，不会把旧版本静默上线。
 
-### 为什么要有构建这一步
+### 为什么产物一定要是单文件
 
-浏览器把 `file://` 当成**不透明源**，禁止页面 `fetch` 本地文件（`mode: 'no-cors'` 也没用，只会拿到读不出内容的 opaque 响应）。所以「运行时分文件加载题库」和「双击即用」不能共存。改成构建期内联后两边都满足：源码里题库仍是独立 JSON，产物是自包含单文件。
+浏览器把 `file://` 当成**不透明源**，禁止页面 `fetch` 本地文件（`mode: 'no-cors'` 也没用，只会拿到读不出内容的 opaque 响应）；`<script type="module">` 外链模块在 `file://` 下同样会被拦（实测在 Edge 里模块根本不执行，DOM 停在初始状态）。
 
-顺带解决了另一个问题：内联时把 `</` 转义成 `<\/`，防止题库文本里出现 `</script>` 提前闭合脚本块。
+所以「运行时分文件加载」和「双击即用」不能共存。这里用 `vite-plugin-singlefile` 把 JS/CSS 全部内联回 `index.html`，两边都满足：**源码是模块化、有热更新的工程结构，产物是一个双击就能用的自包含文件**，线上 GitHub Pages 部署的也是它。
+
+## 自动部署
+
+`.github/workflows/build-and-deploy.yml`：推到 `main` 时自动跑
+
+1. **verify** ——`bash verify.sh`，构建一致性 + 五个 C 文件零警告编译 + 题库 + core 对拍 + ui 渲染全过
+2. **build** ——`npm run build:vite`，产物在 `dist/`
+3. **deploy** ——`actions/deploy-pages` 发布到 GitHub Pages
+
+校验不通过就不会部署，所以线上不会是半成品。PR 只跑 verify + build，不部署。
 
 ## 加一道题怎么做
 
-只改 `data/questions.json`，不动 HTML：
+只改 `data/questions.json`，不动页面代码：
 
 1. 在 `topics` 里加一个知识点（或复用一个已有的），拿到它的 `id`
 2. 在 `questions` 里追加一条，`topic` 填那个 id，`answer` 是正确选项的下标（0~3）
 3. 跑 `node tools/check-questions.js`——它会拦住字段缺失、id 重复、答案越界、选项重复、答案位置过度集中、题干里未转义的 `<` `>`
-4. 跑 `node tools/build.js` 重新生成 `index.html`
+4. 跑 `npm run build` 重新生成 `index.html`
 
 进度条上的知识点总数是从题库算出来的，会自动跟着变。
 
@@ -256,17 +285,25 @@ cur = next;
 ```bash
 git clone https://github.com/hhhhhhh569/c-lab.git
 cd c-lab
-# 网页：直接双击 index.html
-# C 源码：
+
+# 只看网页：直接双击 index.html（产物自包含，不需要服务器、不联网）
+open index.html          # macOS，Windows 直接双击，Linux 用 xdg-open
+
+# 改代码：需要 Node
+npm install
+npm run dev              # 热更新开发服务器
+npm run build            # 改完重新生成根目录的 index.html
+
+# 跑 C 源码
 cd c-src && gcc -Wall -Wextra -std=c11 linked_list.c -o linked_list && ./linked_list
 ```
 
 ## Roadmap
 
 - [ ] 加更多数据结构：哈希表、堆、图的邻接矩阵
-- [ ] 自测题加错题记录，刷新后保留
 - [ ] 链表演示支持在中间位置插入
 - [ ] 每个易错点配一道针对性小题
+- [ ] 用 `npm run dev -- --host` 在手机上打开，方便躺着看
 
 ## License
 
