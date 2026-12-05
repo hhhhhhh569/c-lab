@@ -66,6 +66,13 @@ gcc -Wall -Wextra -std=c11 linked_list.c -o linked_list
 
 **所有文件都在 gcc 16.2.0 下用 `-Wall -Wextra` 编译，零警告，运行时 `assert` 全部通过。**
 
+一键验证：
+
+```bash
+bash verify.sh              # 编译并运行 c-src 下全部 5 个文件
+node tools/check-index.js   # 检查网页：JS 语法、DOM id、答案索引、括号配平
+```
+
 ## 几个值得留意的实现点
 
 **链表删除用二级指针**
