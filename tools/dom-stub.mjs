@@ -83,7 +83,12 @@ export function makeEl(tag) {
       return c;
     },
     setAttribute(k, v) { this.attrs[k] = String(v); },
-    getAttribute(k) { return this.attrs[k]; },
+    /*
+     * 真实 DOM 里取一个没设过的属性返回 null（不是 undefined）。
+     * 这里必须照做：自测的键盘支持用「getAttribute("data-qi") !== null」
+     * 判断某个子元素是不是题目框，返回 undefined 会把所有子元素都算进去。
+     */
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
     addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
     dispatch(type, ev) { (this._listeners[type] || []).forEach((fn) => fn(ev || {})); },
     select() {},
@@ -115,14 +120,27 @@ export function installDom(ids = []) {
   Object.keys(tagOf).forEach((id) => byId.set(id, makeEl(tagOf[id])));
 
   const doc = {
+    _listeners: {},
     getElementById(id) {
       // 未登记的 id 也给一个，避免调用方因为缺一个 id 直接崩掉整个测试
       if (!byId.has(id)) byId.set(id, makeEl("div"));
       return byId.get(id);
     },
     createElement: makeEl,
+    /*
+     * 树遍历面板用 SVG 画连线，会调 createElementNS。
+     * 桩里同样返回一个普通元素即可——测试关心的是「有没有连线、端点算得对不对」，
+     * 不需要真的 SVG 语义。
+     */
+    createElementNS: (ns, tag) => makeEl(tag),
     querySelectorAll: () => [],
     querySelector: () => null,
+    /*
+     * 自测的键盘支持挂在 document 上。桩要能记录这些监听器，
+     * 测试才能模拟 keydown 验证「按 1/2/3/4 与 Enter 能答题」。
+     */
+    addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
+    dispatch(type, ev) { (this._listeners[type] || []).forEach((fn) => fn(ev || {})); },
     execCommand: () => true,
     body: makeEl("body")
   };

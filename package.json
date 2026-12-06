@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "C 语言与数据结构练习台：易错点、自测、链表演示、KMP 手算",
+  "description": "C 语言与数据结构练习台：易错点、自测、链表演示、KMP 手算、排序动画、树遍历、改错练习",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node tools/publish.mjs",
@@ -11,9 +11,12 @@
     "publish": "node tools/publish.mjs",
     "preview": "vite preview",
     "verify": "bash verify.sh",
-    "check-build": "node tools/check-build.mjs"
+    "check-build": "node tools/check-build.mjs",
+    "test:unit": "node --test tools/unit/*.test.mjs",
+    "test:e2e": "node tools/e2e.mjs"
   },
   "devDependencies": {
+    "playwright-core": "^1.65.2",
     "vite": "^8.4.1",
     "vite-plugin-singlefile": "^2.3.0"
   }

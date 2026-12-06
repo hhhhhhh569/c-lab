@@ -678,3 +678,121 @@
     color: var(--muted);
     font-family: "Cascadia Code", Consolas, monospace;
   }
+/*
+ * P3 新增样式：C 陷阱、排序动画、树遍历、改错练习。
+ * 由 tools/_apply-p3-css.mjs 追加到 app/styles.css 末尾（用 Node 写，避免 PowerShell 改中文出乱码）。
+ */
+
+  /* ---------- C 陷阱 ---------- */
+  .trap-out { margin: 6px 0 10px; }
+  .trap-val {
+    font-family: "Cascadia Code", Consolas, monospace;
+    color: #9ecbff;
+  }
+  .trap-note {
+    margin: 10px 0 4px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--accent);
+    background: #141a26;
+    border-radius: 0 6px 6px 0;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  /* ---------- 排序动画 ---------- */
+  .bars-scroll {
+    overflow-x: auto;
+    margin: 14px 0 10px;
+    padding-bottom: 6px;
+  }
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 180px;
+    min-width: 100%;
+  }
+  .bar {
+    flex: 1 0 auto;
+    width: 12px;
+    min-width: 6px;
+    background: #39435a;
+    border-radius: 2px 2px 0 0;
+    transition: height .08s linear, background .08s linear;
+  }
+  .bar.cmp { background: #e0af68; }
+  .bar.sw { background: #f7768e; }
+  .bar.pivot { background: #bb9af7; }
+  .bar.done { background: #9ece6a; }
+
+  /* ---------- 树遍历 ---------- */
+  .tree-scroll {
+    overflow-x: auto;
+    margin: 14px 0 10px;
+  }
+  .tree-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .tnode {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--panel2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    transition: .18s;
+  }
+  .tnode.visited { border-color: var(--ok); background: #12291b; color: #b7f5c3; }
+  .tnode.onstack { border-color: var(--accent); }
+  .tnode.active { border-color: #e0af68; background: #2b2416; color: #ffd89b; }
+  .tnode.enter { border-color: #bb9af7; background: #221a33; }
+
+  /* ---------- 改错练习 ---------- */
+  .dbg-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0;
+  }
+  .code-lines {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #0b0e13;
+    padding: 6px 0;
+  }
+  .cline {
+    display: flex;
+    width: 100%;
+    align-items: baseline;
+    gap: 12px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 1px 12px 1px 0;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cline:hover { background: #151b25; }
+  .cline .cln {
+    flex: 0 0 44px;
+    text-align: right;
+    color: #5b6883;
+    user-select: none;
+  }
+  .cline .csrc { white-space: pre; }
+  .cline.picked { background: #1d2740; }
+  .cline.picked .cln { color: var(--accent); font-weight: 600; }
+  .cline.hit { background: #12291b; }
+  .cline.hit .cln { color: var(--ok); font-weight: 600; }
+  .cline.missed { background: #2b2416; }
+  .cline.missed .cln { color: #e0af68; font-weight: 600; }
+  .cline.extra { background: #2c1620; }
+  .cline.extra .cln { color: var(--err); font-weight: 600; }
+  .ok-txt { color: var(--ok); }
+  .bad-txt { color: var(--err); }
+  .opt.kb-sel { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -50,7 +50,20 @@ const IDS = {
   kmpLoad: "button", kmpNext: "button", kmpPrev: "button", kmpAll: "button", kmpPresets: "div",
   cmpText: "input", cmpPat: "input", cmpRun: "button", cmpPresets: "div",
   cmpResult: "div", cmpSteps: "div",
-  searchInput: "input", searchClear: "button", searchHits: "div"
+  searchInput: "input", searchClear: "button", searchHits: "div",
+  trapList: "div", trapFilter: "select", trapCount: "span",
+  sortAlgo: "select", sortBars: "div", sortNote: "div", sortStepInfo: "span",
+  sortCmpN: "span", sortSwapN: "span", sortFrameN: "span", sortAlgoMeta: "span",
+  sortSizeLabel: "span", sortNew: "button", sortSize1: "button", sortSize2: "button",
+  sStepPrev: "button", sStepNext: "button", sStepAuto: "button", sStepReset: "button",
+  sortBench: "div", sortBenchN: "input", sortBenchRun: "button",
+  treeCanvas: "div", treeOrder: "select", treeRule: "div", treeNote: "div",
+  treeSeq: "span", treeStats: "div", treeStepInfo: "span", treeValues: "input",
+  treeRun: "button", tStepPrev: "button", tStepNext: "button", tStepAuto: "button",
+  dbgSelect: "select", dbgLines: "div", dbgTitle: "span", dbgLevel: "span",
+  dbgHintBox: "div", dbgResult: "div", dbgFix: "div",
+  dbgLoad: "button", dbgHint: "button", dbgSubmit: "button", dbgClear: "button",
+  "panel-quiz": "section", "panel-pitfalls": "section", "panel-sort": "section"
 };
 const dom = installDom(IDS);
 
@@ -525,6 +538,230 @@ initReference();
   // 转义：搜索含 < 的词不应破坏 HTML
   search.runSearch("<b>");
   ok("搜索特殊字符不抛异常", true);
+}
+
+/* ==================== 7. C 陷阱面板 ==================== */
+{
+  const { initTraps } = await import("../app/ui/traps.js");
+  const { TRAPS } = await import("../app/data/traps.js");
+  const traps = initTraps();
+
+  eq("陷阱条目数", byClass($("trapList"), "pit").length, TRAPS.length);
+  // 错误/正确代码各是一段 <pre>：注意 class 里还带 "lbl bad"/"lbl good" 的标签段落，
+  // 所以要按标签名过滤，不能只按类名数（那样会数成两倍）。
+  const pres = byClass($("trapList"), "bad").concat(byClass($("trapList"), "good"))
+    .filter((e) => e.tagName === "PRE");
+  eq("每条陷阱都有错误/正确两段代码", pres.length, TRAPS.length * 2);
+  // 每条都必须有真实运行结果表，且每行 2 格
+  const outTables = byClass($("trapList"), "trap-out").map((d) => d.children[0]);
+  eq("每条陷阱都带运行结果表", outTables.length, TRAPS.length);
+  ok("运行结果表每行 2 格",
+    outTables.every((t) => tableShape(t).rows.every((n) => n === 2)),
+    JSON.stringify(outTables.map((t) => tableShape(t).rows)));
+
+  // 难度筛选
+  $("trapFilter").value = "3";
+  $("trapFilter").dispatch("change");
+  eq("只看难度 3 时条目数", byClass($("trapList"), "pit").length,
+    TRAPS.filter((t) => t.level === 3).length);
+  $("trapFilter").value = "0";
+  $("trapFilter").dispatch("change");
+  eq("回到全部时条目数恢复", byClass($("trapList"), "pit").length, TRAPS.length);
+
+  // 用真实编译结果校验页面上的关键数字（这些值由 c-src/traps.c 断言过）
+  const all = $("trapList").innerHTML;
+  ok("页面含 sizeof 12 的结论", all.indexOf("12") !== -1);
+  ok("页面含 (-1) < (1u) 为假", all.indexOf("(-1) &lt; (1u)") !== -1 || all.indexOf("(-1) < (1u)") !== -1);
+}
+
+/* ==================== 8. 排序动画面板 ==================== */
+{
+  const { initSortPanel } = await import("../app/ui/sort-panel.js");
+  const { SORT_ALGOS } = await import("../app/core/sortalgo.js");
+  const sp = initSortPanel();
+
+  eq("算法下拉项数", $("sortAlgo").children.length, SORT_ALGOS.length);
+  ok("初始就画出了柱子", byClass($("sortBars"), "bar").length > 0);
+  eq("柱子数与数据量一致", byClass($("sortBars"), "bar").length, sp.state.n);
+  ok("帧数 > 1（真的录了过程）", Number($("sortFrameN").textContent) > 1,
+    $("sortFrameN").textContent);
+  ok("算法元信息含复杂度", $("sortAlgoMeta").textContent.indexOf("O(") !== -1);
+
+  // 单步：比较计数应随帧推进而不减
+  const c0 = Number($("sortCmpN").textContent);
+  $("sStepNext").click();
+  const c1 = Number($("sortCmpN").textContent);
+  ok("单步后比较次数不减", c1 >= c0, c0 + " -> " + c1);
+  $("sStepReset").click();
+  eq("回到开头后比较次数归 0", Number($("sortCmpN").textContent), 0);
+
+  // 换算法：柱子数不变、仍是同一组数据
+  const before = byClass($("sortBars"), "bar").length;
+  $("sortAlgo").value = "quick";
+  $("sortAlgo").dispatch("change");
+  eq("换算法后柱子数不变", byClass($("sortBars"), "bar").length, before);
+  ok("换算法后仍能单步", Number($("sortFrameN").textContent) > 1);
+
+  // 数据量加减
+  const n1 = sp.state.n;
+  $("sortSize2").click();
+  eq("加数据量后 +4", sp.state.n, n1 + 4);
+  $("sortSize1").click();
+  eq("减数据量后回到原值", sp.state.n, n1);
+
+  // 六个算法对比：表头 5 列，行数 = 算法数
+  $("sortBenchN").value = "40";
+  $("sortBenchRun").click();
+  const bench = $("sortBench").children[0];
+  const bs = tableShape(bench);
+  eq("对比表表头 5 列", bs.headers, 5);
+  eq("对比表行数 = 六个算法", bs.rows.length, SORT_ALGOS.length);
+  ok("对比表每行格数 == 表头", bs.rows.every((n) => n === bs.headers), JSON.stringify(bs.rows));
+  eq("对比表里稳定标注数", bench.all().filter((e) => e.className === "stable").length,
+    SORT_ALGOS.filter((a) => a.stable).length);
+  ok("对比表给出结论", $("sortBench").innerHTML.indexOf("比较最少的是") !== -1);
+}
+
+/* ==================== 9. 树遍历面板 ==================== */
+{
+  const { initTreePanel } = await import("../app/ui/tree-panel.js");
+  const { TRAVERSALS, visitOrder } = await import("../app/core/tree.js");
+  const tp = initTreePanel();
+
+  eq("遍历下拉项数", $("treeOrder").children.length, TRAVERSALS.length);
+  const nodes = byClass($("treeCanvas"), "tnode");
+  eq("画出了 7 个结点", nodes.length, 7);
+  ok("画出了连线", $("treeCanvas").all().filter((e) => e.tagName === "LINE").length === 6,
+    String($("treeCanvas").all().filter((e) => e.tagName === "LINE").length));
+  ok("初始访问顺序为空", $("treeSeq").textContent.indexOf("还没开始") !== -1);
+  ok("规则说明已显示", $("treeRule").innerHTML.indexOf("先序") !== -1);
+
+  // 全部展开：中序应得到升序
+  $("treeOrder").value = "in";
+  $("treeOrder").dispatch("change");
+  for (let i = 0; i < 40; i++) $("tStepNext").click();
+  ok("中序访问顺序含升序序列", $("treeSeq").textContent.indexOf("20") !== -1 &&
+    $("treeSeq").textContent.indexOf("80") !== -1, $("treeSeq").textContent);
+  const inVals = $("treeSeq").textContent.split("→").map((s) => s.trim()).filter(Boolean).map(Number);
+  ok("中序结果严格升序", inVals.every((v, i) => i === 0 || inVals[i - 1] < v), JSON.stringify(inVals));
+
+  // 先序第一个必须是根
+  $("treeOrder").value = "pre";
+  $("treeOrder").dispatch("change");
+  for (let i = 0; i < 40; i++) $("tStepNext").click();
+  const preVals = $("treeSeq").textContent.split("→").map((s) => s.trim()).filter(Boolean).map(Number);
+  eq("先序第一个是根 50", preVals[0], 50);
+  eq("先序访问了全部 7 个", preVals.length, 7);
+
+  // 层序：按层从左到右
+  $("treeOrder").value = "level";
+  $("treeOrder").dispatch("change");
+  for (let i = 0; i < 40; i++) $("tStepNext").click();
+  const lvVals = $("treeSeq").textContent.split("→").map((s) => s.trim()).filter(Boolean).map(Number);
+  eq("层序 = 50 30 70 20 40 60 80", lvVals, [50, 30, 70, 20, 40, 60, 80]);
+
+  // 重建：换一组数字
+  $("treeValues").value = "10 5 15";
+  $("treeRun").click();
+  eq("重建后结点数", byClass($("treeCanvas"), "tnode").length, 3);
+  ok("重建后统计更新", $("treeStats").innerHTML.indexOf("结点数 <b>3</b>") !== -1, $("treeStats").innerHTML);
+
+  // 非法输入给提示
+  $("treeValues").value = "abc";
+  $("treeRun").click();
+  ok("非法输入给提示", $("treeRule").innerHTML.indexOf("至少输入一个数字") !== -1);
+}
+
+/* ==================== 10. 改错练习面板 ==================== */
+{
+  const { initDebugPanel } = await import("../app/ui/debug-panel.js");
+  const { DEBUG_QUESTIONS } = await import("../app/core/debug.js");
+  const dp = initDebugPanel(bank);
+
+  eq("题目下拉项数", $("dbgSelect").children.length, DEBUG_QUESTIONS.length);
+  const lines = $("dbgLines").children;
+  eq("载入第一题的行数", lines.length, DEBUG_QUESTIONS[0].lines.length);
+  ok("每行都是 button（可聚焦、可键盘）", lines.every((l) => l.tagName === "BUTTON"),
+    lines.map((l) => l.tagName).join(","));
+  ok("题目标题已显示", $("dbgTitle").textContent.indexOf("函数里") !== -1, $("dbgTitle").textContent);
+
+  // 提示按钮
+  $("dbgHint").click();
+  ok("提示框有内容", $("dbgHintBox").innerHTML.indexOf("提示") !== -1);
+  eq("提示框显示出来了", $("dbgHintBox").style.display, "");
+
+  // 漏报：只标一行
+  lines[DEBUG_QUESTIONS[0].buggy[0] - 1].click();
+  $("dbgSubmit").click();
+  ok("漏报时判不通过", $("dbgResult").innerHTML.indexOf("还不对") !== -1, $("dbgResult").innerHTML);
+  ok("漏报的行标成 missed", $("dbgLines").all().some((e) => e.classList.contains("missed")));
+
+  // 重新载入 → 全标对
+  $("dbgLoad").click();
+  const l2 = $("dbgLines").children;
+  DEBUG_QUESTIONS[0].buggy.forEach((n) => l2[n - 1].click());
+  $("dbgSubmit").click();
+  ok("全对时判通过", $("dbgResult").innerHTML.indexOf("全对") !== -1, $("dbgResult").innerHTML);
+  ok("全对时每行都标 hit", $("dbgLines").all().filter((e) => e.classList.contains("hit")).length ===
+    DEBUG_QUESTIONS[0].buggy.length);
+  ok("全对后显示修好的版本", $("dbgFix").innerHTML.indexOf("修好的版本") !== -1);
+
+  // 多标算错
+  $("dbgLoad").click();
+  const l3 = $("dbgLines").children;
+  DEBUG_QUESTIONS[0].buggy.forEach((n) => l3[n - 1].click());
+  l3[0].click();                        // 第 1 行其实没问题
+  $("dbgSubmit").click();
+  ok("多标时判不通过", $("dbgResult").innerHTML.indexOf("还不对") !== -1);
+  ok("多标的行标成 extra", $("dbgLines").all().some((e) => e.classList.contains("extra")));
+
+  // 每道题都能正常载入
+  let bad = 0;
+  DEBUG_QUESTIONS.forEach((q) => {
+    $("dbgSelect").value = q.id;
+    $("dbgLoad").click();
+    if ($("dbgLines").children.length !== q.lines.length) bad++;
+    if ($("dbgTitle").textContent.indexOf(q.title) === -1) bad++;
+  });
+  ok("八道题都能正常载入", bad === 0, bad + " 处问题");
+}
+
+/* ==================== 11. 键盘无障碍 ==================== */
+{
+  const { initQuiz } = await import("../app/ui/quiz.js");
+  const { createProgress } = await import("../app/core/progress.js");
+  globalThis.window.localStorage = makeStorage();
+  const progress = createProgress(bank, globalThis.window.localStorage);
+  $("modeSelect").value = "all";
+  const quiz = initQuiz(bank, progress, () => {});
+
+  // 面板必须可见，否则键盘监听会主动忽略（真实页面里点开自测页才有焦点）
+  $("panel-quiz").classList.remove("hidden");
+  $("quizList").innerHTML = "";
+  quiz.startQuiz();
+
+  const boxesOf = () => $("quizList").children.filter((c) => c.getAttribute("data-qi") !== null);
+  ok("每道题都是可聚焦的选项按钮",
+    boxesOf().every((b) => b._btns.every((x) => x.tagName === "BUTTON")));
+  ok("选项带 aria-label（屏幕阅读器可读）",
+    boxesOf()[0]._btns.every((b) => String(b.getAttribute("aria-label")).indexOf("选项") !== -1));
+
+  // 键盘：按 1 选中 A，Enter 提交
+  const first = boxesOf()[0];
+  const firstItem = quiz.kbGet();
+  globalThis.document.dispatch("keydown", { key: "1", target: { tagName: "BODY" }, preventDefault() {} });
+  ok("按 1 后光标停在第一个选项", quiz.kbGet().oi === 0, JSON.stringify(quiz.kbGet()));
+  ok("被选中的选项有高亮类", first._btns[0].classList.contains("kb-sel"));
+
+  globalThis.document.dispatch("keydown", { key: "Enter", target: { tagName: "BODY" }, preventDefault() {} });
+  ok("Enter 后该题被回答（按钮禁用）", first._btns[0].disabled === true);
+
+  // 输入框里打字不应被抢键
+  $("modeSelect").value = "wrong";
+  const before = quiz.kbGet().oi;
+  globalThis.document.dispatch("keydown", { key: "3", target: { tagName: "INPUT" }, preventDefault() {} });
+  eq("输入框里按数字不改变选择", quiz.kbGet().oi, before);
+  $("modeSelect").value = "all";
 }
 
 dom.restore();

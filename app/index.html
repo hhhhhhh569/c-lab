@@ -10,7 +10,7 @@
 <div class="wrap">
   <header>
     <h1>C Lab · C 语言与数据结构练习台</h1>
-    <p class="sub">易错点对照 + 选择题自测（每题解析都讲「其它选项为什么错」）+ 单链表单步演示与虚拟内存视图 + C 教材脉络 + 数据结构八章 + KMP 手算与暴力对比。题库源在 <code>data/questions.json</code>，构建时内联进本文件（所以双击也能用），加题改 JSON 再跑 <code>npm run build</code>。仓库 <code>c-src/</code> 下五个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿。</p>
+    <p class="sub">易错点对照 + 选择题自测（每题解析都讲「其它选项为什么错」）+ 单链表单步演示与虚拟内存视图 + C 教材脉络 + 数据结构八章 + KMP 手算与暴力对比 + C 陷阱专题 + 排序动画 + 树遍历动画 + 代码改错练习。题库源在 <code>data/questions.json</code>，构建时内联进本文件（所以双击也能用），加题改 JSON 再跑 <code>npm run build</code>。仓库 <code>c-src/</code> 下六个完整文件均用 gcc <code>-Wall -Wextra</code> 编译通过、assert 全绿。</p>
   </header>
 
   <!-- ============ 顶部：知识点进度 + 全站搜索 ============ -->
@@ -35,6 +35,10 @@
     <button class="tab" data-panel="book">C 教材</button>
     <button class="tab" data-panel="ds">数据结构</button>
     <button class="tab" data-panel="kmp">KMP</button>
+    <button class="tab" data-panel="traps">C 陷阱</button>
+    <button class="tab" data-panel="sort">排序动画</button>
+    <button class="tab" data-panel="tree">树遍历</button>
+    <button class="tab" data-panel="debug">改错练习</button>
   </nav>
 
   <!-- ============ 面板 1：易错点 ============ -->
@@ -69,6 +73,10 @@
         <span>错题本 <b id="qWrongN">0</b></span>
         <button class="btn ghost" id="qReset">重做本组</button>
       </div>
+      <p class="hint" style="margin-top:0">
+        键盘也能答：按 <code>1</code> <code>2</code> <code>3</code> <code>4</code> 选中对应选项，
+        按 <code>Enter</code> 提交当前题的答案，按 <code>n</code> 跳到下一题。
+      </p>
       <div id="quizList"></div>
     </div>
   </section>
@@ -339,8 +347,160 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
     </div>
   </section>
 
+  <!-- ============ 面板 8：C 陷阱 ============ -->
+  <section id="panel-traps" class="hidden">
+    <div class="card">
+      <h2>C 陷阱专题</h2>
+      <p class="hint">
+        这批坑比语法本身更值得花时间：语法错了编译器会骂你，这些坑<b>编译通过、运行才炸</b>，
+        或者更糟 —— 悄悄给出错的结果。每条的「运行结果」都是 <code>c-src/traps.c</code>
+        用 gcc 编出来真跑过的值，不是抄来的。
+      </p>
+      <div class="demo-row">
+        <select id="trapFilter">
+          <option value="0">全部难度</option>
+          <option value="1">只看基础（1）</option>
+          <option value="2">只看进阶（2）</option>
+          <option value="3">只看老手也错（3）</option>
+        </select>
+        <span class="lbl2" id="trapCount"></span>
+      </div>
+      <div id="trapList"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 9：排序动画 ============ -->
+  <section id="panel-sort" class="hidden">
+    <div class="card">
+      <h2>排序动画：从表到看得见的过程</h2>
+      <p class="hint">
+        灰色是还没处理的元素，黄色表示正在比较，红色表示发生交换或写入，紫色是快排的基准，
+        绿色表示已经就位。算法本身写成生成器，动画只是外挂在它上面的观察者。
+      </p>
+
+      <div class="demo-row">
+        <select id="sortAlgo"></select>
+        <button class="btn" id="sortNew">换一组数据</button>
+        <button class="btn ghost" id="sortSize1">少一点</button>
+        <button class="btn ghost" id="sortSize2">多一点</button>
+        <span class="lbl2" id="sortSizeLabel"></span>
+      </div>
+
+      <div class="step-bar">
+        <span class="lbl2">单步</span>
+        <button class="btn ghost" id="sStepPrev">← 上一步</button>
+        <button class="btn" id="sStepNext">下一步 →</button>
+        <button class="btn ghost" id="sStepAuto">自动播放</button>
+        <button class="btn ghost" id="sStepReset">回到开头</button>
+        <span class="lbl2" id="sortStepInfo"></span>
+      </div>
+
+      <div class="bars-scroll">
+        <div class="bars" id="sortBars"></div>
+      </div>
+      <div class="explain show" id="sortNote" style="margin-top:0"></div>
+
+      <div class="score-bar">
+        <span>比较 <b id="sortCmpN">0</b></span>
+        <span>交换/写入 <b id="sortSwapN">0</b></span>
+        <span>帧 <b id="sortFrameN">0</b></span>
+        <span class="lbl2" id="sortAlgoMeta"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>同一组数据，不同算法差多少</h2>
+      <p class="hint">
+        同一组随机数据，把六个算法各跑一遍，比<b>字符比较次数</b>对应的那个指标 —— 元素比较次数。
+        冒泡和插入在「基本有序」时会退化得没那么惨，快排在最坏情况（已基本有序 + 固定选基准）会退化成 O(n²)。
+      </p>
+      <div class="demo-row">
+        <input type="text" id="sortBenchN" placeholder="数据量" value="30" style="width:80px">
+        <button class="btn" id="sortBenchRun">对比六个算法</button>
+      </div>
+      <div id="sortBench"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 10：树遍历 ============ -->
+  <section id="panel-tree" class="hidden">
+    <div class="card">
+      <h2>树的遍历动画</h2>
+      <p class="hint">
+        前序、中序、后序的差别只在「什么时候输出根」；层序不同，它用的是队列而不是递归。
+        点「下一步」逐结点走，绿色是已访问顺序，黄色是当前结点。
+      </p>
+
+      <div class="demo-row">
+        <select id="treeOrder"></select>
+        <input type="text" id="treeValues" placeholder="插入序列" value="50 30 70 20 40 60 80" style="width:220px">
+        <button class="btn" id="treeRun">重建并遍历</button>
+      </div>
+
+      <div class="step-bar">
+        <span class="lbl2">单步</span>
+        <button class="btn ghost" id="tStepPrev">← 上一步</button>
+        <button class="btn" id="tStepNext">下一步 →</button>
+        <button class="btn ghost" id="tStepAuto">自动播放</button>
+        <span class="lbl2" id="treeStepInfo"></span>
+      </div>
+
+      <div class="tree-scroll">
+        <div class="tree-canvas" id="treeCanvas"></div>
+      </div>
+
+      <div class="explain show" id="treeRule" style="margin-top:0"></div>
+      <div class="explain show" id="treeNote" style="margin-top:10px"></div>
+
+      <div class="score-bar">
+        <span>访问顺序 <b id="treeSeq"></b></span>
+      </div>
+
+      <div class="hint" id="treeStats"></div>
+    </div>
+  </section>
+
+  <!-- ============ 面板 11：改错练习 ============ -->
+  <section id="panel-debug" class="hidden">
+    <div class="card">
+      <h2>代码改错：比选择题更接近真实能力</h2>
+      <p class="hint">
+        下面每段 C 代码都有 bug。没有选项可以排除 —— 直接<b>点你认为有问题的那一行</b>（可以多选），
+        然后提交。注意：多标了行也算错，考试里乱标是不给分的。
+      </p>
+
+      <div class="demo-row">
+        <select id="dbgSelect"></select>
+        <button class="btn" id="dbgLoad">载入</button>
+        <button class="btn ghost" id="dbgHint">给点提示</button>
+        <button class="btn" id="dbgSubmit">提交答案</button>
+        <button class="btn ghost" id="dbgClear">清空选择</button>
+      </div>
+
+      <div class="dbg-head">
+        <span class="lbl2" id="dbgTitle"></span>
+        <span class="tag" id="dbgLevel"></span>
+      </div>
+      <div class="explain show" id="dbgHintBox" style="margin-top:0;display:none"></div>
+
+      <div class="code-lines" id="dbgLines"></div>
+
+      <div class="explain show" id="dbgResult" style="margin-top:10px"></div>
+      <div class="explain show" id="dbgFix" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>改错题在考什么</h2>
+      <p class="why">
+        选择题可以靠排除法拿分；改错题不行，你得自己定位到那一行。这八道覆盖了
+        指针传参、数组越界、整数除法、内存泄漏、悬空指针、溢出检查、数组退化、字符串比较 ——
+        全是「编译能过、结果不对」的类型，也正是作业和面试最常追问的地方。
+      </p>
+    </div>
+  </section>
+
   <footer>
-    纯前端 · 零依赖 · c-src 五个文件经 gcc 16.2.0 编译验证<br>
+    纯前端 · 零依赖 · c-src 六个文件经 gcc 16.2.0 编译验证<br>
     「自测」题的解析偏向解释「为什么」，而不是只给答案<br>
     C 部分章节引自谭浩强《C程序设计（第五版）》；数据结构脉络参照王道《数据结构考研复习指导》<br>
     两本书的版权均归原作者与出版方，本仓库只引章节结构与知识点，不转载正文

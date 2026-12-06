@@ -134,35 +134,51 @@ export function initQuiz(bank, progress, onAnswered) {
       }
 
       const btns = [];
+      /*
+       * 把「答这道题」抽成一个具名函数，键盘和鼠标都走它。
+       * 这样无障碍支持不是另写一套逻辑，而是给同一逻辑多加一个入口。
+       */
+      function answer(oi) {
+        if (quizState[qi].answered) return;
+        const b = btns[oi];
+        if (!b) return;
+        const right = oi === item.answer;
+        quizState[qi] = { answered: true, right, picked: oi };
+
+        btns.forEach((x, xi) => {
+          x.disabled = true;
+          if (xi === item.answer) x.classList.add("right");
+        });
+        if (!right) b.classList.add("wrong");
+
+        if (right) {
+          progress.clearWrong(item.id);
+          progress.tryMarkMastered(item.topic);
+        } else {
+          progress.markWrong(item.id);
+        }
+
+        explain.classList.add("show");
+        if (hasWhyNot) whyNotBox.classList.add("show");
+        renderMeta();
+        updateScore();
+        if (onAnswered) onAnswered();
+      }
+
       item.options.forEach((text, oi) => {
         const b = el("button", "opt", String.fromCharCode(65 + oi) + ". " + text);
-        b.addEventListener("click", () => {
-          if (quizState[qi].answered) return;
-          const right = oi === item.answer;
-          quizState[qi] = { answered: true, right, picked: oi };
-
-          btns.forEach((x, xi) => {
-            x.disabled = true;
-            if (xi === item.answer) x.classList.add("right");
-          });
-          if (!right) b.classList.add("wrong");
-
-          if (right) {
-            progress.clearWrong(item.id);
-            progress.tryMarkMastered(item.topic);
-          } else {
-            progress.markWrong(item.id);
-          }
-
-          explain.classList.add("show");
-          if (hasWhyNot) whyNotBox.classList.add("show");
-          renderMeta();
-          updateScore();
-          if (onAnswered) onAnswered();
-        });
+        b.type = "button";
+        // 让屏幕阅读器和键盘都能定位到「第几题第几个选项」
+        b.setAttribute("aria-label",
+          "第 " + (qi + 1) + " 题，选项 " + String.fromCharCode(65 + oi) + "：" + text);
+        b.addEventListener("click", () => answer(oi));
         btns.push(b);
         opts.appendChild(b);
       });
+      // 键盘用：把这一题的按钮挂到 box 上，供全局 keydown 找到
+      box._btns = btns;
+      box._answer = answer;
+      box.setAttribute("data-qi", String(qi));
 
       box.appendChild(num);
       box.appendChild(qtext);
@@ -194,6 +210,72 @@ export function initQuiz(bank, progress, onAnswered) {
     renderQuiz();
   });
 
+  /* ---------- 键盘操作 ---------- */
+  /*
+   * 无障碍：题目选项本来就是 <button>（不是 div），Tab 能聚焦、屏幕阅读器能读；
+   * 这里再加一层「按题」的快捷键：1/2/3/4 选中，Enter 提交，n 跳到下一题。
+   * 纯键盘用户不需要碰鼠标也能做完整套题。
+   */
+  const kb = { qi: 0, oi: -1 };
+
+  function boxes() {
+    // 同 debug-panel：children 是 HTMLCollection，得先转数组才有 filter
+    return Array.from(quizList.children)
+      .filter((c) => c.getAttribute && c.getAttribute("data-qi") !== null);
+  }
+
+  function paintKbSel() {
+    boxes().forEach((box, i) => {
+      const btns = box._btns || [];
+      btns.forEach((b, oi) => {
+        if (i === kb.qi && oi === kb.oi && !quizState[i].answered) b.classList.add("kb-sel");
+        else b.classList.remove("kb-sel");
+      });
+    });
+  }
+
+  function firstUnanswered() {
+    for (let i = 0; i < quizState.length; i++) if (!quizState[i].answered) return i;
+    return quizState.length - 1;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    // 输入框里打字时不抢键
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (quizSet.length === 0) return;
+    if ($("panel-quiz").classList.contains("hidden")) return;
+
+    const box = boxes()[kb.qi];
+    if (!box) return;
+
+    if (e.key >= "1" && e.key <= "4") {
+      const oi = Number(e.key) - 1;
+      if (quizState[kb.qi].answered) { kb.qi = firstUnanswered(); paintKbSel(); return; }
+      kb.oi = oi;
+      paintKbSel();
+      e.preventDefault();
+    } else if (e.key === "Enter") {
+      if (kb.oi < 0) {
+        if (quizState[kb.qi].answered) { kb.qi = firstUnanswered(); paintKbSel(); }
+        return;
+      }
+      box._answer(kb.oi);
+      kb.qi = firstUnanswered();
+      kb.oi = -1;
+      paintKbSel();
+      e.preventDefault();
+    } else if (e.key === "n" || e.key === "N") {
+      kb.qi = Math.min(quizState.length - 1, kb.qi + 1);
+      kb.oi = -1;
+      paintKbSel();
+    } else if (e.key === "p" || e.key === "P") {
+      kb.qi = Math.max(0, kb.qi - 1);
+      kb.oi = -1;
+      paintKbSel();
+    }
+  });
+
   /* ---------- 对外 ---------- */
   /*
    * 构造时先渲染一次元信息：进度条的「已掌握 X / N 个知识点」必须一进页面
@@ -208,6 +290,9 @@ export function initQuiz(bank, progress, onAnswered) {
     startQuiz,
     renderQuiz,
     fillChapters,
+    /** 键盘测试用：把当前光标设到第 q 题、第 o 个选项。 */
+    kbSelect(q, o) { kb.qi = q; kb.oi = o; paintKbSel(); },
+    kbGet() { return { qi: kb.qi, oi: kb.oi }; },
     /** 错题列表按题库顺序，供搜索或统计展示。 */
     wrongInOrder() { return sortByBankOrder(progress.wrong, bank); }
   };

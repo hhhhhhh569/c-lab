@@ -15,11 +15,11 @@ export function commentsOf(code) {
 const stripTags = (s) => String(s || "").replace(/<[^>]+>/g, "");
 
 /**
- * @param {{bank, pitfalls, codeFiles, book, dsChapters}} data
+ * @param {{bank, pitfalls, codeFiles, book, dsChapters, traps}} data
  * @returns {Array<{kind,title,where,text,panel,codeIdx?}>}
  */
 export function buildSearchIndex(data) {
-  const { bank, pitfalls, codeFiles, book, dsChapters } = data;
+  const { bank, pitfalls, codeFiles, book, dsChapters, traps } = data;
   const idx = [];
 
   if (bank) {
@@ -69,6 +69,16 @@ export function buildSearchIndex(data) {
     idx.push({
       kind: "数据结构", title: "第 " + b.ch + " 章 " + b.title, where: "p." + b.pages,
       text: b.title + " " + b.points, panel: "ds"
+    });
+  });
+
+  // C 陷阱专题：连「会踩坑的写法」一起进索引——学生往往是搜自己写错的写法
+  (traps || []).forEach((t) => {
+    idx.push({
+      kind: "C 陷阱", title: t.title, where: "难度 " + t.level,
+      text: t.title + " " + stripTags(t.why) + " " + t.bad + " " + t.good + " " +
+        (t.out || []).map((r) => r.join(" ")).join(" "),
+      panel: "traps"
     });
   });
 

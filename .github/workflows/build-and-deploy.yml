@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   # 先把「代码是否还能通过全部校验」和「产物是否与源码一致」查清楚，
-  # 不合格就不部署。这一步包含五个 C 文件的 gcc 编译和 KMP/抽题的对拍。
+  # 不合格就不部署。这一步包含六个 C 文件的 gcc 编译、KMP/抽题的对拍、
+  # node:test 单测，以及一次真实浏览器的 E2E（答题 → 解析 → 刷新后进度还在）。
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -34,8 +35,18 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
-      - name: 校验（构建一致性 + C 编译 + 题库 + core + ui）
+      # 校验脚本本身不依赖浏览器（浏览器缺失就 SKIP），这里补上，
+      # 让 E2E 在 CI 里真正跑起来而不是被跳过。
+      - name: 安装 E2E 用的浏览器
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: 校验（构建一致性 + C 编译 + 题库 + core + ui + node:test + E2E）
         run: bash verify.sh
+        env:
+          # CI 里必须真跑 E2E，不允许因为浏览器缺失而静默跳过
+          CLAB_REQUIRE_E2E: "1"
 
   build:
     needs: verify

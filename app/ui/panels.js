@@ -11,7 +11,11 @@ const PANEL_IDS = {
   codes: "panel-codes",
   book: "panel-book",
   ds: "panel-ds",
-  kmp: "panel-kmp"
+  kmp: "panel-kmp",
+  traps: "panel-traps",
+  sort: "panel-sort",
+  tree: "panel-tree",
+  debug: "panel-debug"
 };
 
 /** 页签点击 → 只显示对应面板。返回 switchTab(name) 供搜索跳转复用。 */
