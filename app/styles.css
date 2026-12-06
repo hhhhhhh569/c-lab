@@ -797,6 +797,22 @@
   .bad-txt { color: var(--err); }
   .opt.kb-sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+  /* ---------- 今日复习（间隔重复入口） ---------- */
+  .due-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid #2b4a70;
+    border-radius: 8px;
+    background: #121a26;
+  }
+  .due-bar .due-btn { padding: 7px 16px; font-size: 13px; }
+  .due-bar .due-btn b { color: var(--accent); }
+  .due-note { color: var(--muted); font-size: 12px; }
+
   /* ---------- 诊断推荐（自测页，答完一组后出现） ---------- */
   .reco {
     margin: 0 0 16px;

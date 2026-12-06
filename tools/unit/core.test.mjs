@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { buildKmp, longestBorder } from "../../app/core/kmp.js";
 import { grade, shuffle, pickQuestions, chaptersWithQuestions } from "../../app/core/quiz.js";
 import { createProgress } from "../../app/core/progress.js";
+import { LS_KEY } from "../../app/core/progress.js";
 import { createList, valuesOf, pushFrontOp, pushBackOp, removeValueOp, reverseOp, lengthOf } from "../../app/core/list.js";
 import { runSort, SORT_ALGOS } from "../../app/core/sortalgo.js";
 import { bstFrom, indexTree, visitOrder, inorder, preorder, postorder, levelorder, treeStats } from "../../app/core/tree.js";
@@ -366,4 +367,153 @@ test("recommend：每条规则都可能被命中（没有死规则）", () => {
     return q ? cardOf(q.id).key : null;
   }).filter(Boolean));
   assert.ok(hit.size >= 4, "至少应有 4 条规则被命中，实际 " + [...hit].join(","));
+});
+
+/* ==================== 间隔重复（srs） ==================== */
+import { schedule, intervalFor, INTERVALS, addDays, daysBetween, isDue, dueIds, normalizeRecord, emptyRecord } from "../../app/core/srs.js";
+
+test("srs：三档是 1/3/7 天，连对推进、超档停在最后一档", () => {
+  assert.deepEqual(INTERVALS, [1, 3, 7]);
+  assert.equal(intervalFor(1), 1);
+  assert.equal(intervalFor(2), 3);
+  assert.equal(intervalFor(3), 7);
+  assert.equal(intervalFor(100), 7);
+
+  const T = "2026-12-01";
+  // 三次连续答对依次是 明天 / 三天后 / 一周后；第四次仍是一周后
+  assert.equal(schedule(null, true, T).nextDue, addDays(T, 1));
+  const two = schedule(schedule(null, true, T), true, T);
+  assert.equal(two.nextDue, addDays(T, 3));
+  assert.equal(two.streak, 2);
+  const three = schedule(two, true, T);
+  assert.equal(three.nextDue, addDays(T, 7));
+  assert.equal(three.streak, 3);
+  assert.equal(schedule(three, true, T).nextDue, addDays(T, 7));
+});
+
+test("srs：答错重置连续答对、累计答错次数只增不减、明天再来", () => {
+  const T = "2026-12-01";
+  const bad = schedule({ wrongCount: 0, streak: 3, lastSeen: T, nextDue: addDays(T, 7) }, false, T);
+  assert.equal(bad.streak, 0, "答错必须清零连续答对");
+  assert.equal(bad.wrongCount, 1);
+  assert.equal(bad.nextDue, addDays(T, 1), "答错不是今天重来，是明天");
+
+  // 累计答错次数是长期难度信号：答对不减少它
+  assert.equal(schedule({ wrongCount: 2 }, true, T).wrongCount, 2);
+  assert.equal(schedule({ wrongCount: 2 }, false, T).wrongCount, 3);
+
+  // 重置后重新从第一档爬起（而不是接着上一轮的 7 天）
+  const again = schedule(schedule(bad, true, T), true, T);
+  assert.equal(again.nextDue, addDays(T, 3), "重置后重新爬档，而不是接着旧进度");
+});
+
+test("srs：日期运算跨月/跨年/闰年都正确", () => {
+  assert.equal(addDays("2026-01-31", 1), "2026-02-01");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDays("2028-02-28", 1), "2028-02-29", "2028 是闰年");
+  assert.equal(addDays("2027-02-28", 1), "2027-03-01", "2027 不是闰年");
+  assert.equal(addDays("2026-01-01", 0), "2026-01-01");
+  assert.equal(daysBetween("2026-12-30", "2027-01-02"), 3);
+  assert.equal(daysBetween("2026-12-05", "2026-12-01"), -4);
+  // 非法输入不该崩，也不该产出垃圾日期
+  assert.equal(addDays("不是日期", 1), "不是日期");
+  assert.equal(daysBetween("不是日期", "也不是"), 0);
+});
+
+test("srs：isDue —— 没记录不算到期，缺 nextDue 的老记录按到期处理", () => {
+  const T = "2026-12-01";
+  assert.equal(isDue(null, T), false, "从没复习过的题不该出现在今日复习里");
+  assert.equal(isDue({ streak: 1, nextDue: T }, T), true, "到期当天就算到期");
+  assert.equal(isDue({ streak: 1, nextDue: addDays(T, 1) }, T), false);
+  assert.equal(isDue({ streak: 1, nextDue: addDays(T, -5) }, T), true, "逾期当然算到期");
+  assert.equal(isDue({ streak: 1 }, T), true, "缺 nextDue 的老记录不能永远不出现");
+});
+
+test("srs：dueIds 合并「有记录的到期」与「错题本里的老数据」", () => {
+  const T = "2026-12-01";
+  const records = {
+    q1: { nextDue: addDays(T, -3) },  // 逾期 3 天
+    q2: { nextDue: T },               // 今天
+    q3: { nextDue: addDays(T, 5) }    // 还没到期
+  };
+  const list = dueIds(records, ["q9", "q2"], T);
+  assert.deepEqual(list.map((x) => x.id), ["q1", "q2", "q9"], "逾期最久的排最前；老数据排最后");
+  assert.equal(list[0].overdueDays, 3);
+  assert.equal(list.find((x) => x.id === "q2").overdueDays, 0);
+  assert.equal(list.find((x) => x.id === "q9").fromWrongBook, true);
+  assert.ok(!list.some((x) => x.id === "q3"), "未到期的题不能混进来");
+  // 答对后清出错题本的题仍应在列表里（有记录且到期）
+  const onlyRecord = dueIds({ qX: { nextDue: T } }, [], T);
+  assert.deepEqual(onlyRecord.map((x) => x.id), ["qX"], "离开错题本 ≠ 不用复习");
+});
+
+test("srs：normalizeRecord 把缺失/坏类型的字段补成合法形状", () => {
+  assert.deepEqual(normalizeRecord(null), emptyRecord());
+  assert.deepEqual(normalizeRecord({ wrongCount: "x", streak: -2, lastSeen: 5, nextDue: "no" }), emptyRecord());
+  // 合法字段要保留
+  const good = normalizeRecord({ wrongCount: 3, streak: 2, lastSeen: "2026-12-01", nextDue: "2026-12-04" });
+  assert.equal(good.wrongCount, 3);
+  assert.equal(good.nextDue, "2026-12-04");
+});
+
+test("进度模型：review 写记录、答对清错题本但记录保留", () => {
+  const storage = makeStorage();
+  const bank2 = {
+    topics: [{ id: "t1", name: "X", chapter: "c" }],
+    questions: [{ id: "q1", topic: "t1", answer: 0 }]
+  };
+  const p = createProgress(bank2, storage);
+
+  p.markWrong("q1");
+  const rec = p.review("q1", false, "2026-12-01");
+  assert.equal(rec.nextDue, "2026-12-02");
+  assert.equal(p.recordOf("q1").wrongCount, 1);
+  assert.equal(JSON.parse(storage.getItem(LS_KEY)).srs.q1.nextDue, "2026-12-02", "必须落盘");
+
+  p.clearWrong("q1");
+  assert.equal(p.wrong.indexOf("q1"), -1);
+  assert.ok(p.recordOf("q1") !== null, "移出错题本后记录必须保留");
+  assert.ok(p.dueToday("2026-12-02").some((x) => x.id === "q1"), "答对过的题到日子还会回来");
+});
+
+test("进度模型：旧数据（无 srs 字段）能加载，且不良类型被清洗", () => {
+  const storage = makeStorage({
+    "clab.v1": JSON.stringify({ wrong: ["q1"], mastered: ["t1"] })
+  });
+  const bank2 = { topics: [{ id: "t1", name: "X", chapter: "c" }], questions: [{ id: "q1", topic: "t1" }] };
+  const p = createProgress(bank2, storage);
+  // 老格式里没有 srs，必须容忍：错题本和掌握度都要留下来
+  assert.deepEqual(p.wrong, ["q1"]);
+  assert.deepEqual(p.mastered, ["t1"]);
+  assert.deepEqual(p.srs, {});
+  // 老错题（无记录）也要能进今日复习
+  assert.deepEqual(p.dueToday("2026-12-01").map((x) => x.id), ["q1"]);
+
+  // srs 里放坏数据：加载时应清洗成空记录
+  const bad = makeStorage({
+    "clab.v1": JSON.stringify({ wrong: [], mastered: [], srs: { q1: { wrongCount: "x", nextDue: 42 } } })
+  });
+  const p2 = createProgress(bank2, bad);
+  assert.deepEqual(p2.srs, {}, "清洗后什么都不剩，因为没有一条有效字段");
+
+  // 坏 JSON 仍然退回空进度，不抛异常
+  const broken = makeStorage({ "clab.v1": "{不是 JSON" });
+  const p3 = createProgress(bank2, broken);
+  assert.deepEqual(p3.wrong, []);
+  assert.deepEqual(p3.srs, {});
+});
+
+test("抽题：due 模式按到期顺序，与 custom 的题库顺序不同", () => {
+  const bank2 = {
+    topics: [{ id: "t1", name: "X", chapter: "c" }],
+    questions: [{ id: "q1", topic: "t1" }, { id: "q2", topic: "t1" }, { id: "q3", topic: "t1" }]
+  };
+  const ids = ["q3", "q1"]; // 假装 q3 逾期更久
+  const due = pickQuestions("due", { ids }, { bank: bank2, wrong: [] });
+  assert.deepEqual(due.list.map((q) => q.id), ["q3", "q1"], "due 必须保持传入的到期顺序");
+  assert.equal(due.meta.label, "今日复习");
+  // custom 仍按题库顺序，不受 due 影响
+  assert.deepEqual(pickQuestions("custom", { ids }, { bank: bank2, wrong: [] }).list.map((q) => q.id), ["q1", "q3"]);
+  // 空到期集合的提示是「明天再来」
+  assert.ok(pickQuestions("due", { ids: [] }, { bank: bank2, wrong: [] }).meta.hint.includes("明天"));
 });

@@ -59,11 +59,22 @@
           <option value="random10">随机 10 题</option>
           <option value="chapter">按章节</option>
           <option value="wrong">只抽错题</option>
+          <option value="due">今日复习</option>
           <option value="all">全部题目</option>
         </select>
         <select id="chapterSelect" style="display:none"></select>
         <button class="btn" id="qStart">开始</button>
         <span class="lbl2" id="modeHint" style="margin-left:6px"></span>
+      </div>
+
+      <!--
+        今日复习快捷入口：到期数量直接标在按钮上，点一下就是一整组到期题。
+        与下拉框里的「今日复习」是同一件事的两个入口——入口摆在这里，
+        是因为「今天该练什么」不该要求用户先去下拉框里找。
+      -->
+      <div id="dueBar" class="due-bar hidden">
+        <button class="btn due-btn" id="qDue">今日复习 <b id="qDueN">0</b> 道</button>
+        <span class="due-note" id="qDueNote"></span>
       </div>
 
       <div class="score-bar">

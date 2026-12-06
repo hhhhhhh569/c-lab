@@ -12,9 +12,10 @@ export function shuffle(arr, rng = Math.random) {
 
 /**
  * 按模式抽一组题。
- * @param {"random10"|"random"|"chapter"|"wrong"|"all"|"custom"} mode
+ * @param {"random10"|"random"|"chapter"|"wrong"|"all"|"custom"|"due"} mode
  * @param {{chapter?:string, ids?:string[]}} opt
  *   custom 模式必传 ids：由诊断推荐「重做这 N 道」给出，按题库顺序排列。
+ *   due    模式必传 ids：由 progress.dueToday() 给出（今天到期的题），按到期顺序。
  * @param {{bank:object, wrong:string[], rng?:Function}} deps
  * @returns {{list:Array, meta:{label:string, hint:string}}}
  */
@@ -23,20 +24,32 @@ export function pickQuestions(mode, opt, { bank, wrong, rng } = {}) {
   if (!bank) return { list: [], meta: { label: "", hint: "" } };
   const all = bank.questions;
 
-  if (mode === "custom" || mode === "wrong") {
+  if (mode === "custom" || mode === "wrong" || mode === "due") {
     /*
      * custom：推荐区点「重做这 N 道」时用，把给定 id 按题库顺序取回来。
-     * 与 wrong 的区别是「顺序」：custom 不洗牌也不动错题本，方便对照推荐卡片。
-     * 用 Map 建索引而不是每道题 find，题量大时不会退化成 O(n²)。
+     * due：今日复习，ids 由 progress.dueToday() 给出。
+     * 两者都**不洗牌**：custom 要方便对照推荐卡片；due 要保持「逾期越久越靠前」
+     * 的调度顺序——洗掉它就把间隔重复的优先级也洗掉了。
+     * 用 Set 建索引而不是每道题 find，题量大时不会退化成 O(n²)。
      */
-    const want = mode === "custom" ? (Array.isArray(o.ids) ? o.ids : []) : wrong;
+    const want = (mode === "custom" || mode === "due")
+      ? (Array.isArray(o.ids) ? o.ids : [])
+      : wrong;
     const set = new Set(want);
-    const picked = all.filter((q) => set.has(q.id));
+    const picked = mode === "due"
+      // due 要严格按传入顺序（= 到期顺序），不能按题库顺序重排
+      ? all.filter((q) => set.has(q.id)).sort((a, b) => want.indexOf(a.id) - want.indexOf(b.id))
+      : all.filter((q) => set.has(q.id));
+    const noShuffle = mode !== "wrong";
+    const label = mode === "custom" ? "重做推荐题" : mode === "due" ? "今日复习" : "只抽错题";
+    const emptyHint = mode === "due"
+      ? "今天没有到期的题——明天再来"
+      : "没有可重做的题目";
     return {
-      list: mode === "custom" ? picked : shuffle(picked, rng),
+      list: noShuffle ? picked : shuffle(picked, rng),
       meta: {
-        label: mode === "custom" ? "重做推荐题" : "只抽错题",
-        hint: picked.length ? "共 " + picked.length + " 道" : "没有可重做的题目"
+        label: label,
+        hint: picked.length ? "共 " + picked.length + " 道" : emptyHint
       }
     };
   }

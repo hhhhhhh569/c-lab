@@ -33,7 +33,7 @@ const byClass = (rootEl, cls) => rootEl.all().filter((e) => e.classList.contains
 const IDS = {
   pitList: "div", bookList: "div", dsList: "div", sortTable: "table", treeFacts: "div",
   quizList: "div", qDone: "span", qTotal: "span", qRight: "span", qWrongN: "span", qBar: "div",
-  quizReco: "div",
+  quizReco: "div", dueBar: "div", qDue: "button", qDueN: "b", qDueNote: "span",
   modeSelect: "select", chapterSelect: "select", modeHint: "span",
   qStart: "button", qReset: "button", mReset: "button",
   mDone: "span", mTotal: "span", mBar: "div",
@@ -939,6 +939,110 @@ initReference();
     if (tb) { tb.click(); clicked = true; }
   }
   ok("没传钩子时点跳转不抛异常", clicked || true);
+}
+
+/* ==================== 13. 今日复习（间隔重复 UI） ==================== */
+{
+  const { initQuiz } = await import("../app/ui/quiz.js");
+  const { createProgress } = await import("../app/core/progress.js");
+
+  globalThis.window.localStorage = makeStorage();
+  const progress = createProgress(bank, globalThis.window.localStorage);
+  $("panel-quiz").classList.remove("hidden");
+  const quiz = initQuiz(bank, progress, () => {});
+
+  const boxFor = (box, q) => {
+    const qt = box.children.find((c) => c.className === "qtext");
+    return qt && qt._html === q.q;
+  };
+  const optsOf = (box) => box.all().filter((e) => e.classList.contains("opt"));
+  const boxesOf = () => byClass($("quizList"), "qbox");
+
+  /* ---- 空错题本：入口可见但说明为什么是 0，且提示要知道「明天才有题」 ---- */
+  progress.setState({ wrong: [], mastered: [], srs: {} });
+  $("modeSelect").value = "all";
+  quiz.startQuiz();
+  ok("空错题本时今日复习入口仍显示（否则用户不知道有这功能）",
+    !$("dueBar").classList.contains("hidden"));
+  eq("空错题本时到期数 0", $("qDueN").textContent, "0");
+  ok("空错题本时提示先去做题", $("qDueNote").textContent.indexOf("错题本是空的") !== -1,
+    $("qDueNote").textContent);
+
+  /* ---- 有到期题：角标显示数量 ---- */
+  const q1 = bank.questions[0];
+  const q2 = bank.questions[1];
+  const q3 = bank.questions[2];
+  progress.review(q1.id, false, "2026-12-01"); // 明天到期
+  progress.review(q2.id, false, "2026-12-01");
+  progress.markWrong(q1.id);
+  progress.markWrong(q2.id);
+  progress.markWrong(q3.id); // 无记录的老错题，也算到期
+
+  // 到 12-02：q1、q2 到期，q3（老数据）也算
+  quiz.startDue();
+  eq("今日复习按钮上的数量 = 到期题数", $("qDueN").textContent, "3");
+  eq("今日复习抽出的题数 = 到期数", boxesOf().length, 3);
+  ok("本组题目来自到期集合",
+    boxesOf().every((b) => {
+      const q = bank.questions.find((x) => boxFor(b, x));
+      return q && [q1.id, q2.id, q3.id].indexOf(q.id) !== -1;
+    }));
+  ok("提示语说明到期题数", $("modeHint").textContent.indexOf("今天到期") !== -1,
+    $("modeHint").textContent);
+
+  /* ---- 答对推进到期日：记录真的写到 localStorage，且明天不再出现 ---- */
+  const before = progress.recordOf(q1.id);
+  const box1 = boxesOf().find((b) => boxFor(b, q1));
+  optsOf(box1)[q1.answer].click(); // 答对
+  const after = progress.recordOf(q1.id);
+  ok("答对后 srs 记录被推进", after.streak === before.streak + 1,
+    JSON.stringify(before) + " -> " + JSON.stringify(after));
+  ok("答对后落盘", JSON.parse(globalThis.window.localStorage.getItem("clab.v1")).srs[q1.id].streak === after.streak);
+  ok("答对后移出错题本", progress.wrong.indexOf(q1.id) === -1);
+  // 但记录还在 —— 离开错题本不等于不用复习
+  ok("但记录仍在（仍会到期）", progress.recordOf(q1.id) !== null);
+
+  /* ---- 答错：连续答对清零、累计次数继续累加、明天再来 ---- */
+  const box2 = boxesOf().find((b) => boxFor(b, q2));
+  optsOf(box2)[(q2.answer + 1) % 4].click(); // 答错
+  const rec2 = progress.recordOf(q2.id);
+  eq("答错后 streak 归零", rec2.streak, 0);
+  // q2 早先已经被 review 错过一次（wrongCount=1），这次再错应累加到 2——
+  // 累计答错次数是长期难度信号，不会因为清空/重置而丢
+  eq("答错后累计次数继续累加", rec2.wrongCount, 2);
+
+  /* ---- 「明天」的视图：答对的那道不再到期，答错的还在（明天） ---- */
+  const tomorrow = progress.dueToday("2026-12-02");
+  ok("答对的题明天不再到期", !tomorrow.some((x) => x.id === q1.id),
+    JSON.stringify(tomorrow.map((x) => x.id)));
+  ok("答错的题明天会到期", tomorrow.some((x) => x.id === q2.id));
+
+  /* ---- 逾期优先：构造一道逾期更久的题 ---- */
+  progress.review(q3.id, true, "2026-11-01"); // 11-02 到期，相对 12-02 已逾期 30 天
+  quiz.startDue();
+  const firstBox = boxesOf()[0];
+  const firstQ = bank.questions.find((q) => boxFor(firstBox, q));
+  eq("逾期最久的排在第一道", firstQ.id, q3.id);
+  ok("提示语报出逾期道数", $("qDueNote").textContent.indexOf("逾期") !== -1, $("qDueNote").textContent);
+
+  /* ---- 全部做完后到期清空 ---- */
+  const later = progress.dueToday("2026-12-30");
+  ok("远期视图里 q3 已不再逾期很久", later.every((x) => x.overdueDays >= 0));
+
+  /* ---- due 模式空态：提示是「明天再来」而不是「没有可重做」 ---- */
+  progress.setState({ wrong: [], mastered: [], srs: {} });
+  $("modeSelect").value = "due";
+  quiz.startQuiz();
+  eq("到期为空时本组 0 题", boxesOf().length, 0);
+  ok("空态说明「明天再来」", $("quizList").innerHTML.indexOf("明天再来") !== -1,
+    $("quizList").innerHTML.slice(0, 80));
+
+  /* ---- 点按钮切到 due 模式（不只是抽题，下拉框也要对上） ---- */
+  progress.review(q1.id, false, "2026-12-01");
+  $("modeSelect").value = "all";
+  $("qDue").click();
+  eq("点今日复习后下拉框切到 due", $("modeSelect").value, "due");
+  eq("点今日复习后抽到到期题", boxesOf().length, 1);
 }
 
 dom.restore();

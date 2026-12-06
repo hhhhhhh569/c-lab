@@ -10,6 +10,10 @@ import { esc, highlight } from "../app/core/html.js";
 import { longestBorder, buildKmp, bruteMatch, kmpMatch, compareMatch, KMP_EDGE_CASES } from "../app/core/kmp.js";
 import { shuffle, pickQuestions, chaptersWithQuestions, grade } from "../app/core/quiz.js";
 import { createProgress, sortByBankOrder, LS_KEY } from "../app/core/progress.js";
+import {
+  schedule, intervalFor, INTERVALS, addDays, daysBetween, todayStr,
+  isDue, dueIds, normalizeRecord, emptyRecord, isDayStr
+} from "../app/core/srs.js";
 import { recommend, wrongStats, RULE_KEYS, RULE_CHAPTERS, TAB_LABEL } from "../app/core/recommend.js";
 import { commentsOf, buildSearchIndex, searchIndex, snippetAt } from "../app/core/search.js";
 import { godboltUrl, decodeGodboltUrl } from "../app/core/godbolt.js";
@@ -626,6 +630,177 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   // 两个模式都要有 label，UI 的 modeHint 依赖它区分文案
   ok("custom 有 label", cu.meta.label.length > 0);
   ok("wrong 有 label", pickQuestions("wrong", {}, { bank, wrong: [], rng }).meta.label.length > 0);
+}
+
+/* ==================== 19. 间隔重复（简化 SM-2） ==================== */
+{
+  const T = "2026-12-01"; // 固定起点，断言可复现
+
+  /* ---- 三档间隔：1 / 3 / 7 天 ---- */
+  eq("三档间隔就是 1/3/7", INTERVALS, [1, 3, 7]);
+  eq("intervalFor(1)=1", intervalFor(1), 1);
+  eq("intervalFor(2)=3", intervalFor(2), 3);
+  eq("intervalFor(3)=7", intervalFor(3), 7);
+  eq("超过三档停在最后一档", intervalFor(9), 7);
+  eq("intervalFor(0) 当作第一次", intervalFor(0), 1);
+
+  let rec = schedule(null, true, T);
+  eq("第 1 次答对推后 1 天", rec.nextDue, addDays(T, 1));
+  eq("第 1 次答对 streak=1", rec.streak, 1);
+  rec = schedule(rec, true, T);
+  eq("第 2 次答对推后 3 天", rec.nextDue, addDays(T, 3));
+  eq("第 2 次答对 streak=2", rec.streak, 2);
+  rec = schedule(rec, true, T);
+  eq("第 3 次答对推后 7 天", rec.nextDue, addDays(T, 7));
+  eq("第 3 次答对 streak=3", rec.streak, 3);
+  rec = schedule(rec, true, T);
+  eq("第 4 次答对仍是 7 天", rec.nextDue, addDays(T, 7));
+
+  /* ---- 答错重置 ---- */
+  const ok3 = { wrongCount: 0, streak: 3, lastSeen: T, nextDue: addDays(T, 7) };
+  const bad = schedule(ok3, false, T);
+  eq("答错把连续答对清零", bad.streak, 0);
+  eq("答错累计次数 +1", bad.wrongCount, 1);
+  eq("答错明天再来（不是今天重来）", bad.nextDue, addDays(T, 1));
+  // 重要：连续答错也要能累计
+  eq("连续两次答错累计到 2", schedule(bad, false, T).wrongCount, 2);
+  // 答对不清零「累计答错次数」——它是长期难度信号
+  eq("答对不清零累计答错次数", schedule({ wrongCount: 2, streak: 0, lastSeen: T }, true, T).wrongCount, 2);
+  // 重置之后重新爬档：从 0 到 1 再到 3 天
+  const rebuilt = schedule(schedule(bad, true, T), true, T);
+  eq("重置后重新爬档（第 2 次答对回到 3 天）", rebuilt.nextDue, addDays(T, 3));
+  eq("重置后 streak 重新累计到 2", rebuilt.streak, 2);
+
+  /* ---- 到期判定 ---- */
+  eq("没记录不算到期", isDue(null, T), false);
+  eq("今天到期算到期", isDue({ streak: 1, nextDue: T }, T), true);
+  eq("明天到期不算到期", isDue({ streak: 1, nextDue: addDays(T, 1) }, T), false);
+  eq("逾期也算到期", isDue({ streak: 1, nextDue: addDays(T, -9) }, T), true);
+  eq("缺 nextDue 的老记录按到期处理", isDue({ streak: 1 }, T), true);
+
+  /* ---- 到期列表：合并两个来源 + 逾期优先 ---- */
+  const records = {
+    q1: { wrongCount: 1, streak: 1, lastSeen: T, nextDue: addDays(T, -3) },
+    q2: { wrongCount: 0, streak: 2, lastSeen: T, nextDue: T },
+    q3: { wrongCount: 0, streak: 3, lastSeen: T, nextDue: addDays(T, 5) }
+  };
+  const list = dueIds(records, ["q9", "q2"], T);
+  eq("到期列表条数（未到期的不算）", list.length, 3);
+  eq("逾期最久的排最前", list[0].id, "q1");
+  eq("逾期天数算得对", list[0].overdueDays, 3);
+  eq("今天到期的 overdueDays=0", list.find((x) => x.id === "q2").overdueDays, 0);
+  eq("错题本里没记录的老题也算到期", list.some((x) => x.id === "q9"), true);
+  eq("老题带上 fromWrongBook", list.find((x) => x.id === "q9").fromWrongBook, true);
+  eq("未到期的题不出现在列表里", list.some((x) => x.id === "q3"), false);
+  // 同一天到期的保持稳定顺序（可断言）
+  eq("同逾期天数按传入顺序稳定", dueIds({ a: { nextDue: T }, b: { nextDue: T } }, [], T).map((x) => x.id), ["a", "b"]);
+
+  /* ---- 日期运算：跨月 / 跨年 / 闰年 ---- */
+  eq("跨月 +1", addDays("2026-01-31", 1), "2026-02-01");
+  eq("跨年 +1", addDays("2026-12-31", 1), "2027-01-01");
+  eq("闰年 2 月 29 日存在", addDays("2028-02-28", 1), "2028-02-29");
+  eq("平年 2 月没有 29 日", addDays("2027-02-28", 1), "2027-03-01");
+  eq("跨年相差天数", daysBetween("2026-12-30", "2027-01-02"), 3);
+  eq("负差也要能算", daysBetween("2026-12-05", "2026-12-01"), -4);
+  eq("同一天差 0", daysBetween(T, T), 0);
+  // 非法输入不崩，也不产出垃圾
+  eq("非法日期原样返回", addDays("垃圾", 1), "垃圾");
+  eq("非法日期相差为 0", daysBetween("垃圾", "垃圾"), 0);
+  ok("todayStr 产出合法日期串", isDayStr(todayStr()));
+  eq("todayStr 用本地日期（不受 UTC 影响）", todayStr(new Date(2026, 11, 6)), "2026-12-06");
+
+  /* ---- 记录容错 ---- */
+  eq("normalizeRecord(null)", normalizeRecord(null), emptyRecord());
+  eq("normalizeRecord 坏类型全归零", normalizeRecord({ wrongCount: "x", streak: -2, lastSeen: 5, nextDue: "不是日期" }), emptyRecord());
+  eq("emptyRecord 形状", emptyRecord(), { wrongCount: 0, streak: 0, lastSeen: null, nextDue: null });
+  ok("normalizeRecord 保留合法字段", normalizeRecord({ wrongCount: 2, streak: 1, lastSeen: T, nextDue: T }).nextDue === T);
+}
+
+/* ==================== 20. 进度模型里的间隔重复 ==================== */
+{
+  const storage = makeStorage();
+  const progress = createProgress(bank, storage);
+
+  /* ---- 答题会写入 srs 记录 ---- */
+  const q1 = bank.questions[0];
+  progress.markWrong(q1.id);
+  progress.review(q1.id, false, "2026-12-01");
+  const r1 = progress.recordOf(q1.id);
+  ok("答错后写入了记录", r1 !== null && r1.wrongCount === 1);
+  eq("答错的题明天到期", r1.nextDue, "2026-12-02");
+  ok("记录已落盘", JSON.parse(storage.getItem(LS_KEY)).srs[q1.id].nextDue === "2026-12-02",
+    storage.getItem(LS_KEY));
+
+  // 连答两次对 → 3 天档
+  progress.review(q1.id, true, "2026-12-02");
+  progress.review(q1.id, true, "2026-12-05");
+  eq("连对两次后到 3 天档", progress.recordOf(q1.id).nextDue, "2026-12-08");
+
+  /* ---- 到期列表走 progress ---- */
+  const due = progress.dueToday("2026-12-05");
+  ok("今日复习能列出到期题", due.some((x) => x.id === q1.id), JSON.stringify(due));
+  eq("到期数 = 列表长度", progress.dueCount("2026-12-05"), due.length);
+  // 到期日当天算到期，之后才算逾期
+  eq("到期日当天 overdueDays=0", due.find((x) => x.id === q1.id).overdueDays, 0);
+  eq("逾期后 overdueDays 增长", progress.dueToday("2026-12-10").find((x) => x.id === q1.id).overdueDays, 2);
+
+  /* ---- 答对清出错题本，但记录保留（离开错题本 ≠ 不用复习） ---- */
+  progress.clearWrong(q1.id);
+  ok("答对后移出错题本", progress.wrong.indexOf(q1.id) === -1);
+  ok("但 srs 记录仍在", progress.recordOf(q1.id) !== null);
+  ok("且仍会出现在到期列表里", progress.dueToday("2026-12-08").some((x) => x.id === q1.id));
+
+  /* ---- 老数据：错的题在错题本里但没有 srs 记录，也必须能复习 ---- */
+  const old = bank.questions[1];
+  progress.markWrong(old.id);
+  ok("老错题（无记录）也算到期", progress.dueToday("2026-12-01").some((x) => x.id === old.id));
+  ok("老错题的记录为 null", progress.recordOf(old.id) === null);
+
+  /* ---- 题库里已删除的 id 不该让「到期数」虚高 ---- */
+  /*
+   * wrong[] 是历史数据：题库删过题之后，里面可能留着已不存在的题号。
+   * 不过滤的话，按钮上写「3 道」而实际只能抽出 2 道（按 id 取不到题），
+   * 看起来像页面坏了。这条断言就是为了锁住这个不一致。
+   */
+  {
+    const st2 = makeStorage();
+    const p2 = createProgress(bank, st2);
+    p2.setState({ wrong: [bank.questions[0].id, "已删除的题号"], mastered: [], srs: {} });
+    const d2 = p2.dueToday("2026-12-01");
+    eq("已删除的题号不算到期", d2.length, 1);
+    ok("到期列表里没有幽灵 id", d2.every((x) => bank.questions.some((q) => q.id === x.id)),
+      JSON.stringify(d2.map((x) => x.id)));
+  }
+
+  /* ---- dueLabel 文案 ---- */
+  eq("未安排过的题显示「未安排」", progress.dueLabel(bank.questions[5].id, "2026-12-01"), "未安排");
+  progress.review(q1.id, true, "2026-12-20");
+  eq("未来到期显示日期", progress.dueLabel(q1.id, "2026-12-20"), "2026-12-27 到期");
+  eq("当天到期文案", progress.dueLabel(q1.id, "2026-12-27"), "今天到期");
+  eq("逾期文案带天数", progress.dueLabel(q1.id, "2026-12-30"), "已逾期 3 天");
+}
+
+/* ==================== 21. 「今日复习」抽题 ==================== */
+{
+  const rng = () => 0.5;
+  const ids = ["q30", "q05", "q01"];
+  const due = pickQuestions("due", { ids }, { bank, wrong: [], rng });
+  eq("due 抽到 3 题", due.list.length, 3);
+  ok("due 只给到期的那几道", due.list.every((q) => ids.indexOf(q.id) !== -1), due.list.map((q) => q.id).join(","));
+  // 关键：按传入顺序（= 到期/逾期顺序），不按题库顺序——洗掉就把调度优先级也洗掉了
+  eq("due 严格保持传入的到期顺序", due.list.map((q) => q.id), ids);
+  eq("due 的标签是今日复习", due.meta.label, "今日复习");
+  // 与 custom 的区别：custom 按题库顺序，due 按传入顺序
+  const cu = pickQuestions("custom", { ids }, { bank, wrong: [], rng });
+  eq("custom 仍按题库顺序（不受 due 影响）", cu.list.map((q) => q.id), ["q01", "q05", "q30"]);
+
+  const empty = pickQuestions("due", { ids: [] }, { bank, wrong: [], rng });
+  eq("没有到期题时给 0 题", empty.list.length, 0);
+  ok("没有到期题时给的是「明天再来」而不是「没有可重做」", empty.meta.hint.indexOf("明天") !== -1, empty.meta.hint);
+
+  // due 不依赖 wrong[]：答对清出错题本的题仍能被复习
+  const dueOnly = pickQuestions("due", { ids: ["q01"] }, { bank, wrong: [], rng });
+  eq("due 与错题本解耦（wrong 为空也能抽到）", dueOnly.list.length, 1);
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

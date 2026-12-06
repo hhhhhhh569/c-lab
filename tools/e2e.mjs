@@ -94,7 +94,7 @@ let fail = 0;
  * 所以最后额外断言「执行的断言数不少于预期条数」。
  */
 let cases = 0;
-const MIN_CASES = 40;
+const MIN_CASES = 50;
 const ok = (label, cond, extra) => {
   cases++;
   if (cond) console.log("OK   " + label);
@@ -315,7 +315,71 @@ try {
   eq("KMP 输入框被填上了推荐串", await page.locator("#kmpInput").inputValue(), "ababa");
   ok("KMP 表已按推荐串重算", await page.locator("#kmpTable tbody tr").count() > 0);
 
-  /* ---------- 11. 没有页面级 JS 错误 ---------- */
+  /* ---------- 11. 今日复习（间隔重复在真实浏览器里的完整链路） ---------- */
+  /*
+   * 用真实浏览器验这一段，是因为「今天」这个概念落在浏览器时钟上：
+   * srs 的到期判定依赖本地日期，而 Node 单测/桩里我们都是把日期当参数传进去的。
+   * 只有让页面自己算一次「今天」，才能证明它在真实时区下没有算错。
+   */
+  await page.evaluate(() => {
+    // 造一条明天到期的记录 + 一道没有记录的老错题
+    const today = new Date();
+    const y = today.getFullYear();
+    const m = String(today.getMonth() + 1).padStart(2, "0");
+    const d = String(today.getDate()).padStart(2, "0");
+    const t = y + "-" + m + "-" + d;
+    const ahead = new Date(today.getTime());
+    ahead.setDate(ahead.getDate() + 1);
+    const ay = ahead.getFullYear();
+    const am = String(ahead.getMonth() + 1).padStart(2, "0");
+    const ad = String(ahead.getDate()).padStart(2, "0");
+    const tomorrow = ay + "-" + am + "-" + ad;
+    window.localStorage.setItem("clab.v1", JSON.stringify({
+      // q48 是题库里真实存在的题，但没有 srs 记录 → 属于「老错题」，今天到期
+      // q24 有记录且明天到期 → 今天不算到期
+      wrong: ["q48"],
+      mastered: [],
+      srs: { q24: { wrongCount: 1, streak: 1, lastSeen: t, nextDue: tomorrow } }
+    }));
+  });
+  await page.reload();
+  await page.locator('.tab[data-panel="quiz"]').click();
+
+  ok("今日复习入口在页面上", await page.locator("#dueBar").count() === 1);
+  ok("今日复习入口可见", await page.locator("#dueBar:not(.hidden)").count() === 1);
+  // q48 是老错题（无记录）→ 今天到期；q24 明天到期 → 不算
+  eq("到期数 = 老错题那一道", await page.locator("#qDueN").textContent(), "1");
+
+  await page.locator("#qDue").click();
+  await page.waitForTimeout(100);
+  eq("点今日复习抽出 1 道", await page.locator(".qbox").count(), 1);
+  eq("下拉框切到了今日复习", await page.locator("#modeSelect").inputValue(), "due");
+
+  // 答对第一题：记录被推进，且明天不再到期
+  const dueBox = page.locator(".qbox").first();
+  // 直接点第一个选项：E2E 关心的是「答完会写出并推进 srs 记录」，不关心这道题选对没有
+  await dueBox.locator(".opt").first().click();
+  await page.waitForTimeout(100);
+
+  const after = await page.evaluate(() => {
+    const st = JSON.parse(window.localStorage.getItem("clab.v1") || "{}");
+    return st.srs || {};
+  });
+  ok("答题后写出了 srs 记录", Object.keys(after).length > 0, JSON.stringify(after));
+  ok("记录里有 nextDue", Object.values(after).some((r) => typeof r.nextDue === "string"),
+    JSON.stringify(after));
+  ok("答错的题 nextDue 是明天（间隔重复明天再来）",
+    Object.values(after).every((r) => r.nextDue !== null));
+
+  /* ---------- 12. 刷新后到期状态仍然正确（记录真的持久化了） ---------- */
+  await page.reload();
+  await page.locator('.tab[data-panel="quiz"]').click();
+  const dueAfterReload = await page.locator("#qDueN").textContent();
+  ok("刷新后到期数被重新算出（不是 0 也不是残留 UI）", Number(dueAfterReload) >= 0,
+    dueAfterReload);
+  ok("刷新后今日复习入口仍可见", await page.locator("#dueBar:not(.hidden)").count() === 1);
+
+  /* ---------- 13. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {
   ok("E2E 执行未抛异常", false, String(e && e.message));

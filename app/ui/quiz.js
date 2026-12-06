@@ -29,6 +29,10 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
   const mTotalEl = $("mTotal");
   const mBarEl = $("mBar");
 
+  const dueBar = $("dueBar");
+  const dueNEl = $("qDueN");
+  const dueNoteEl = $("qDueNote");
+
   let quizSet = [];
   let quizState = [];
   /*
@@ -37,6 +41,13 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
    * 用户无法主动选中的幽灵选项，也会让 renderMeta 的提示跟下拉框对不上。
    */
   let retrySet = false;
+  /*
+   * 今天到期题的 id 顺序（逾期久的在前）。
+   * 缓存起来而不是每次现算：一组题做完的过程中会反复调 renderMeta / renderReco，
+   * 而 dueToday 的排序每次都要遍历记录；更要紧的是——如果每题答完都重算，
+   * 「本组还剩几道没复习」这类判断会被途中变化的到期集合搞乱。
+   */
+  let dueList = [];
 
   /* ---------- 进度条 ---------- */
   function renderMastery() {
@@ -56,18 +67,50 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
     });
   }
 
+  /* ---------- 今日复习（间隔重复） ---------- */
+  /*
+   * 刷新到期数量与提示。
+   * dueList 在每次开新一组题时重算（见 runQuiz），这里只负责画出来。
+   */
+  function renderDue() {
+    if (!dueBar) return;
+    dueBar.classList.remove("hidden");
+    dueNEl.textContent = dueList.length;
+    if (dueList.length === 0) {
+      dueNoteEl.textContent = dueList.length === 0 && progress.wrong.length === 0
+        ? "错题本是空的——先去做几道，做错的题明天就会出现在这里"
+        : "今天没有到期的题，明天再来";
+    } else {
+      const overdue = dueList.filter((x) => x.overdueDays > 0).length;
+      dueNoteEl.textContent = overdue > 0
+        ? "其中 " + overdue + " 道已逾期（逾期越久越先复习）"
+        : "答对一次推后 1 天，再对 3 天，再对 7 天；答错重置";
+    }
+  }
+
+  /** 从到期列表重新抽一组题，并切到 due 模式。 */
+  function startDue() {
+    retrySet = false;
+    dueList = progress.dueToday();
+    modeSelect.value = "due";
+    runQuiz(dueList.map((x) => x.id));
+  }
+
   function renderMeta() {
     const mode = modeSelect.value;
     chapterSelect.style.display = mode === "chapter" ? "" : "none";
     qWrongNEl.textContent = progress.wrong.length;
     renderMastery();
+    renderDue();
     modeHint.textContent = retrySet
       ? "重做推荐里的 " + quizSet.length + " 道"
-      : mode === "all"
-        ? "共 " + bank.questions.length + " 道"
-        : mode === "wrong" && progress.wrong.length === 0
-          ? "错题本是空的——先在别的模式里做错几道"
-          : "";
+      : mode === "due"
+        ? (quizSet.length ? "今天到期 " + quizSet.length + " 道" : "今天没有到期的题——明天再来")
+        : mode === "all"
+          ? "共 " + bank.questions.length + " 道"
+          : mode === "wrong" && progress.wrong.length === 0
+            ? "错题本是空的——先在别的模式里做错几道"
+            : "";
   }
 
   /* ---------- 一组的开始与渲染 ---------- */
@@ -83,9 +126,19 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
   }
 
   function runQuiz(customIds) {
-    const r = retrySet
-      ? pickQuestions("custom", { ids: customIds }, { bank, wrong: progress.wrong })
-      : pickQuestions(modeSelect.value, { chapter: chapterSelect.value }, {
+    // 每次开新一组都重算到期集合：上一组答对/答错的题会改变自己的到期日
+    dueList = progress.dueToday();
+    const mode = retrySet ? "custom" : modeSelect.value;
+    /*
+     * due 模式的题源就是 dueList（已按「逾期越久越靠前」排好）；
+     * 其余模式按各自规则抽题。
+     */
+    const r = (mode === "custom" || mode === "due")
+      ? pickQuestions(mode, { ids: mode === "due" ? dueList.map((x) => x.id) : customIds }, {
+        bank,
+        wrong: progress.wrong
+      })
+      : pickQuestions(mode, { chapter: chapterSelect.value }, {
         bank,
         wrong: progress.wrong
       });
@@ -109,6 +162,10 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
     if (retrySet) {
       // 推荐里的题可能刚被答对清出错题本，这时按 id 就抽不到东西了
       em.innerHTML = "这几道题已经不在错题本里了。<br>说明你已经做对了——换个模式继续。";
+    } else if (modeSelect.value === "due") {
+      em.innerHTML = "今天没有到期的题。<br>" +
+        "间隔重复的节奏就是这样：答对一次推后 1 天、再对推 3 天、再对推 7 天，" +
+        "所以明天再来。想多练就切到别的模式。";
     } else if (modeSelect.value === "wrong") {
       em.innerHTML = "错题本还是空的。<br>先去「随机 10 题」做几道，答错的会自动进这里。";
     } else if (modeSelect.value === "chapter") {
@@ -261,6 +318,12 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
         } else {
           progress.markWrong(item.id);
         }
+        /*
+         * 无论对错都记一次复习：这就是间隔重复的「观测点」。
+         * 答对推进到下一档（1 → 3 → 7 天），答错把连续答对清零、明天再来。
+         * 注意答对只是从**错题本**移除，记录本身保留——离开错题本不等于不用复习。
+         */
+        progress.review(item.id, right);
 
         explain.classList.add("show");
         if (hasWhyNot) whyNotBox.classList.add("show");
@@ -297,6 +360,9 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
 
   /* ---------- 交互挂钩 ---------- */
   $("qStart").addEventListener("click", startQuiz);
+
+  // 「今日复习」快捷入口：点了直接组一组到期题
+  if ($("qDue")) $("qDue").addEventListener("click", startDue);
 
   $("qReset").addEventListener("click", () => {
     // 重做本组：只清本组状态，不动错题本
@@ -394,10 +460,14 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
     renderMastery,
     renderMeta,
     renderReco,
+    renderDue,
     startQuiz,
     startRetry,
+    startDue,
     renderQuiz,
     fillChapters,
+    /** 今日到期的题（顺序 = 复习顺序），供测试与「错题本」列表复用。 */
+    dueList() { return dueList.slice(); },
     /** 键盘测试用：把当前光标设到第 q 题、第 o 个选项。 */
     kbSelect(q, o) { kb.qi = q; kb.oi = o; paintKbSel(); },
     kbGet() { return { qi: kb.qi, oi: kb.oi }; },
