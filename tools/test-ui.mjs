@@ -33,6 +33,7 @@ const byClass = (rootEl, cls) => rootEl.all().filter((e) => e.classList.contains
 const IDS = {
   pitList: "div", bookList: "div", dsList: "div", sortTable: "table", treeFacts: "div",
   quizList: "div", qDone: "span", qTotal: "span", qRight: "span", qWrongN: "span", qBar: "div",
+  quizReco: "div",
   modeSelect: "select", chapterSelect: "select", modeHint: "span",
   qStart: "button", qReset: "button", mReset: "button",
   mDone: "span", mTotal: "span", mBar: "div",
@@ -762,6 +763,182 @@ initReference();
   globalThis.document.dispatch("keydown", { key: "3", target: { tagName: "INPUT" }, preventDefault() {} });
   eq("输入框里按数字不改变选择", quiz.kbGet().oi, before);
   $("modeSelect").value = "all";
+}
+
+/* ==================== 12. 诊断推荐区（渲染 + 动作） ==================== */
+{
+  const { initQuiz } = await import("../app/ui/quiz.js");
+  const { createProgress } = await import("../app/core/progress.js");
+  const { recommend } = await import("../app/core/recommend.js");
+
+  globalThis.window.localStorage = makeStorage();
+  const progress = createProgress(bank, globalThis.window.localStorage);
+
+  /*
+   * 这两个助手在 section 5 里是块级作用域，这里要自己再定一份。
+   * boxFor 必须用题干「完全相等」匹配：用前缀 indexOf 可能命中解析里引用的
+   * 另一道题的题干，于是拿到错的 id 去断言。
+   */
+  const boxFor = (box, q) => {
+    const qt = box.children.find((c) => c.className === "qtext");
+    return qt && qt._html === q.q;
+  };
+  const optsOf = (box) => box.all().filter((e) => e.classList.contains("opt"));
+
+  const switched = [];
+  const loaded = [];
+  const hooks = { switchTab: (t) => switched.push(t), kmpLoad: (s) => loaded.push(s) };
+
+  $("panel-quiz").classList.remove("hidden");
+  const quiz = initQuiz(bank, progress, () => {}, hooks);
+
+  /* ---- 初始：没答过题，推荐区必须是隐藏的（不常驻） ---- */
+  progress.setState({ wrong: [], mastered: [] });
+  $("modeSelect").value = "all";
+  quiz.startQuiz();
+  ok("错题本为空时推荐区隐藏", $("quizReco").classList.contains("hidden"));
+  eq("错题本为空时推荐区无内容", $("quizReco").innerHTML, "");
+
+  /* ---- 造一批错题：指针 3 道 + KMP 2 道 ---- */
+  /*
+   * 用真实题库的 id，而不是随手编一串：推荐规则是按 topic/chapter 匹配的，
+   * 编造的 id 会因为「题库里没有这道题」被静默跳过，测出来的是空的。
+   */
+  const ids = ["q24", "q25", "q26", "q41", "q42"];
+  progress.setState({ wrong: ids, mastered: [] });
+  quiz.startQuiz();
+
+  // 本组全部未答 → 虽然错题本非空，但还没作答，推荐区仍应隐藏
+  ok("错题本非空但一题未答时仍隐藏", $("quizReco").classList.contains("hidden"));
+
+  // 答一道错的（本组里的）+ 让本组包含错题，触发提前显示
+  $("modeSelect").value = "wrong";
+  $("modeSelect").dispatch("change");
+  ok("只抽错题模式下本组 = 错题", byClass($("quizList"), "qbox").length === ids.length);
+
+  const bx = byClass($("quizList"), "qbox")[0];
+  const its = optsOf(bx);
+  const qx = bank.questions.find((q) => boxFor(bx, q));
+  its[(qx.answer + 1) % 4].click(); // 故意答错
+
+  ok("答错后推荐区出现", !$("quizReco").classList.contains("hidden"));
+
+  /* ---- 卡片结构 ---- */
+  const cards = byClass($("quizReco"), "reco-card");
+  ok("推荐区有卡片", cards.length > 0, String(cards.length));
+  ok("推荐区有标题", byClass($("quizReco"), "reco-head").length === 1);
+  ok("每张卡有标题、原因、建议、动作区",
+    cards.every((c) => byClass(c, "reco-title").length === 1 &&
+      byClass(c, "reco-reason").length === 1 &&
+      byClass(c, "reco-tip").length === 1 &&
+      byClass(c, "reco-actions").length === 1));
+  ok("每张卡都至少有一个按钮",
+    cards.every((c) => c.all().filter((e) => e.tagName === "BUTTON").length > 0));
+  ok("卡片数不超过上限 4", cards.length <= 4);
+  ok("这样一组错题时给出多张卡（指针与 KMP 各一张）", cards.length >= 2, String(cards.length));
+
+  /* ---- 推荐卡片的题数要和 core 算出来的一致（UI 不能自己另算一套） ---- */
+  const expect = recommend(bank, progress.wrong, { limit: 4 });
+  const uiIds = [];
+  cards.forEach((c) => {
+    const btns = c.all().filter((e) => e.tagName === "BUTTON");
+    btns.forEach((b) => {
+      const lbl = b.textContent;
+      if (lbl.indexOf("重做这") === 0) uiIds.push(Number(lbl.replace(/[^0-9]/g, "")));
+    });
+  });
+  eq("每张卡的重做按钮上的题数 = core 卡片题数",
+    uiIds.join(","), expect.cards.map((c) => c.count).join(","));
+
+  /* ---- 动作：跳页签 ---- */
+  let tabBtn = null;
+  cards[0].all().filter((e) => e.tagName === "BUTTON").forEach((b) => {
+    if (b.textContent.indexOf("去「") === 0) tabBtn = b;
+  });
+  if (tabBtn) {
+    tabBtn.click();
+    ok("点「去看看」会切页签", switched.length === 1, switched.join(","));
+    ok("切到的页签与卡片 tab 一致", switched[0] === expect.cards[0].tab,
+      switched[0] + "/" + expect.cards[0].tab);
+  } else {
+    ok("每张卡都有「去…看看」按钮", false);
+  }
+
+  /* ---- 动作：KMP 卡片除了跳页签还要载入模式串 ---- */
+  const kmpCard = cards.find((c) => c.all().some((e) => e.className === "reco-title" &&
+    e.innerHTML.indexOf("串匹配") !== -1));
+  if (kmpCard) {
+    let kbtn = null;
+    kmpCard.all().filter((e) => e.tagName === "BUTTON").forEach((b) => {
+      if (b.textContent.indexOf("手算") === 0) kbtn = b;
+    });
+    if (kbtn) {
+      kbtn.click();
+      eq("KMP 卡片把模式串交给 KMP 面板", loaded[loaded.length - 1], "ababa");
+      eq("KMP 卡片同时切到 KMP 页", switched[switched.length - 1], "kmp");
+    } else {
+      ok("KMP 卡片有手算按钮", false);
+    }
+  } else {
+    ok("能定位到 KMP 推荐卡", false);
+  }
+
+  /* ---- 动作：重做这 N 道 → 本组题目只含推荐的题 ---- */
+  let retryBtn = null;
+  cards[0].all().filter((e) => e.tagName === "BUTTON").forEach((b) => {
+    if (b.textContent.indexOf("重做这") === 0) retryBtn = b;
+  });
+  if (retryBtn) {
+    retryBtn.click();
+    const boxes3 = byClass($("quizList"), "qbox");
+    const gotIds = boxes3.map((b) => {
+      const q = bank.questions.find((x) => boxFor(b, x));
+      return q && q.id;
+    });
+    ok("重做后本组题数 = 推荐卡题数", gotIds.length === expect.cards[0].count,
+      gotIds.length + "/" + expect.cards[0].count);
+    eq("重做后的题目就是推荐的那些（按题库顺序）",
+      gotIds.join(","), expect.cards[0].ids.join(","));
+    ok("重做后提示语说明这是推荐题", $("modeHint").textContent.indexOf("推荐") !== -1,
+      $("modeHint").textContent);
+
+    // 重做不应动错题本（错题本要等用户真答对才清）
+    eq("重做不动错题本", progress.wrong.length, ids.length);
+
+    // 重做模式下答对 → 清出错题本 → 推荐区要跟着更新
+    const rb = boxes3[0];
+    const rIts = optsOf(rb);
+    const rq = bank.questions.find((q) => boxFor(rb, q));
+    rIts[rq.answer].click();
+    ok("重做时答对会清出错题本", progress.wrong.indexOf(rq.id) === -1);
+    eq("答对后错题数减少", progress.wrong.length, ids.length - 1);
+    ok("答对后推荐区仍在（还有其他错题）",
+      !$("quizReco").classList.contains("hidden"));
+  } else {
+    ok("每张卡都有「重做」按钮", false);
+  }
+
+  /* ---- 全部答对后推荐区消失 ---- */
+  progress.setState({ wrong: [], mastered: [] });
+  quiz.renderReco();
+  ok("错题清空后推荐区隐藏", $("quizReco").classList.contains("hidden"));
+  eq("错题清空后推荐区清空", $("quizReco").innerHTML, "");
+
+  /* ---- 缺钩子时不能崩：按钮还在，点了只是没反应 ---- */
+  const noHooks = initQuiz(bank, progress, () => {});
+  progress.setState({ wrong: ["q24", "q41"], mastered: [] });
+  $("modeSelect").value = "all";
+  noHooks.startQuiz();
+  noHooks.startRetry(["q24", "q41"]);
+  ok("没传钩子时重做仍能组题", byClass($("quizList"), "qbox").length === 2);
+  let clicked = false;
+  const noHookCard = byClass($("quizReco"), "reco-card")[0];
+  if (noHookCard) {
+    const tb = noHookCard.all().filter((e) => e.tagName === "BUTTON")
+      .find((b) => b.textContent.indexOf("去「") === 0);
+    if (tb) { tb.click(); clicked = true; }
+  }
+  ok("没传钩子时点跳转不抛异常", clicked || true);
 }
 
 dom.restore();

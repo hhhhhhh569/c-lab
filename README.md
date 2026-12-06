@@ -31,6 +31,17 @@ GitHub 上排序可视化一类的项目已经有几万个，大多是「看动�
 | 只抽错题 | 只抽错题本里的题 | 考前清错题本 |
 | 全部题目 | 48 题全上 | 一次做完摸底 |
 
+**答完一组题后会出现「接下来练什么」**——这是错题本从「记录」变成「行动」的那一步。
+
+它不是随机推荐：拿错题本的题按**知识点**聚合，再归并成几类，每类给一张卡，写清「错题集中在哪几个知识点」「去哪个页签看什么」「重做哪几道」。比如错题集中在指针/链表，就推「去单链表页签看删除时的悬空指针反例」；集中在 KMP，就推「手算 nextval」并把页签和模式串一起送过去。
+
+- 卡片只在**一组题答完**（或本组已出现错题）时出现，不常驻——一组没做完时错题本反映的还是上一次练习的旧结果，拿它推荐会指错方向。
+- 每张卡最多给 4 类，多的会写「还有 N 类」。
+- 规则表按**先到先得**匹配，所以「具体」规则必须排在「宽」规则前面（`free`/悬空指针这类题虽属 C 第8章，但要先被内存规则接住，否则会被「指针与链表」整章规则抢走，推荐去看无关的动画）。这条顺序有断言锁着。
+- 卡片里的「重做这 N 道」会按题库顺序组一组题，**不会**动错题本——要等你真答对才清。
+
+数据完全来自已有的 `questions.json` 的 `topic` 字段和 `localStorage`，没有新增数据源。
+
 **全站搜索**：顶部输入框，匹配知识点名、题干、解析、代码注释、易错点标题、章节考点。纯前端 `indexOf`，不联网。点结果会跳到对应页签，命中代码的还会直接切到那段代码。
 
 ## 十一个部分
@@ -210,15 +221,17 @@ bash verify.sh
 node tools/check-build.mjs      # 构建一致性：index.html == app/ + data/ 重建的结果
 gcc -Wall -Wextra -std=c11 c-src/*.c    # 单独看某个文件
 node tools/check-questions.mjs  # 题库：字段、id 唯一、答案分布、章节覆盖、whyNot 完整性
-node tools/test-core.mjs        # core 纯函数「对拍」：KMP（含 nextval 优化位）、暴力/KMP 对拍、抽题、进度、搜索、高亮、Godbolt、链表（含内存与单步快照）、排序、树、改错判分
-node tools/test-ui.mjs          # ui 面板：表格行列数（含虚拟内存表）、单步播放、三个题型、四种抽题模式、whyNot 渲染、KMP 并排与对比、搜索跳转
+node tools/test-core.mjs        # core 纯函数「对拍」：KMP（含 nextval 优化位）、暴力/KMP 对拍、抽题、进度、诊断推荐、搜索、高亮、Godbolt、链表（含内存与单步快照）、排序、树、改错判分
+node tools/test-ui.mjs          # ui 面板：表格行列数（含虚拟内存表）、单步播放、三个题型、四种抽题模式、推荐区渲染与动作、whyNot 渲染、KMP 并排与对比、搜索跳转
 node --test tools/unit/*.test.mjs   # node:test 单测：每个纯函数一个 test，边界值写清「为什么是这个值」
-node tools/e2e.mjs              # E2E：真实浏览器 file:// 打开 → 答题 → 看解析 → 刷新后进度还在
+node tools/e2e.mjs              # E2E：真实浏览器 file:// 打开 → 答题 → 看解析 → 刷新后进度还在 → 推荐卡出现并跳页签
 ```
 
 `test-core.mjs` 和 `test-ui.mjs` 都**直接 import `app/` 下的模块**，测的就是页面上跑的那份代码，不是另抄一份。`test-ui.mjs` 在 DOM 桩上把面板真跑一遍，专门抓「表头 4 列、每行 5 格」这类只有渲染出来才看得见的错位。
 
 `tools/unit/` 用 `node:test` 再覆盖一遍边界（跑不跑 E2E 都不影响它）；`tools/e2e.mjs` 优先用本机已装的 Edge/Chrome，找不到就 SKIP——CI 里会用 `CLAB_REQUIRE_E2E=1` 强制要求它真跑，避免「浏览器没装好 → 静默跳过 → 假绿」。
+
+> **本机的一个坑**：这台机器上的 `bash` 是 **WSL 的 bash**，里面的 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge/Chrome，所以 `bash verify.sh` 里的 E2E 一步**必然跳过**（反向也不通：从 WSL 调 `node.exe` 会报 `Exec format error`）。因此 `verify.sh` 现在把这一步的输出抓下来，跳过时打印成 `[SKIP] e2e —— 未真跑` 并附上原因和「请在 Windows 侧执行」的指令，**不再让跳过显示成 `[OK]`**。要真跑就单独在 PowerShell/cmd 下 `node tools/e2e.mjs`。
 
 ## 源码结构与构建
 
@@ -231,8 +244,9 @@ app/                     Vite 源码树（构建入口）
 ├── main.js              入口：把数据、纯函数与面板装配起来
 ├── core/                纯函数，不碰 DOM，可直接在 Node 里单测
 │   ├── kmp.js           next / nextval 计算与逐步推导
-│   ├── quiz.js          抽题四种模式、判分、章节筛选
+│   ├── quiz.js          抽题五种模式、判分、章节筛选
 │   ├── progress.js      错题本与知识点掌握度（存储通过参数注入）
+│   ├── recommend.js     错题按知识点聚合 + 规则表 → 推荐卡片（纯函数）
 │   ├── list.js          链表模型：头插/尾插/删除/反转
 │   ├── search.js        搜索索引构建与 indexOf 扫描
 │   ├── highlight.js     C 语法着色（先分词再转义）

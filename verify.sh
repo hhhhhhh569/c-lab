@@ -10,6 +10,10 @@ set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT" || exit 1
 
+# 本机的 `bash` 可能是 WSL 的 bash，其中 node 为 Linux 版（看不到 Windows 盘符）。
+# E2E 因此在 WSL 里必然跳过——这不是失败，但也不能当作通过，脚本会标成 [SKIP]。
+echo "提示 本次校验用的 node：$(command -v node)（$(node -e 'console.log(process.platform)' 2>/dev/null)）"
+
 FAIL=0
 
 echo "===== 构建一致性 ====="
@@ -56,9 +60,22 @@ if node --test tools/unit/*.test.mjs; then echo "[OK] node:test"; else echo "[FA
 
 echo ""
 echo "===== E2E（真实浏览器：答题 → 解析 → 刷新后进度还在） ====="
-# 没有可用浏览器时脚本自己输出 SKIP 并以 0 退出，所以这里不需要额外判断。
-# 跑的是仓库根目录的 index.html（file:// 打开），也就是「双击」的真实场景。
-if node tools/e2e.mjs; then echo "[OK] e2e"; else echo "[FAIL] e2e"; FAIL=1; fi
+# 没有可用浏览器时脚本自己输出 SKIP 并以 0 退出。
+# 注意：本机的 `bash` 是 WSL 的 bash，里面的 node 是 Linux 版，看不到 Windows 盘符下的
+# Edge/Chrome，所以这一步在 WSL 里必然 SKIP，而在 Windows 侧执行时才会真跑。
+# 因此这里把输出抓下来区分「真跑通过」与「跳过」，不再让跳过显示成 [OK] e2e。
+#   CI 想强制要求真跑，设 CLAB_REQUIRE_E2E=1（e2e.mjs 会自己 fail）。
+if node tools/e2e.mjs > "$ROOT/.e2e.log" 2>&1; then
+  if grep -q "SKIP" "$ROOT/.e2e.log"; then
+    echo "[SKIP] e2e —— 未真跑（下面说明原因；要真跑请在 Windows 侧执行 node tools/e2e.mjs）"
+    sed 's/^/       /' "$ROOT/.e2e.log"
+  else
+    echo "[OK] e2e"
+  fi
+else
+  echo "[FAIL] e2e"; cat "$ROOT/.e2e.log"; FAIL=1
+fi
+rm -f "$ROOT/.e2e.log"
 
 echo ""
 echo "======================="

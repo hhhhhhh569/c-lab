@@ -42,7 +42,11 @@ const search = initSearch(
   (i) => codePanel.showCode(i)
 );
 
-const quiz = initQuiz(bank, progress, () => search.invalidate());
+const quiz = initQuiz(bank, progress, () => search.invalidate(), {
+  switchTab,
+  // 推荐卡片点「手算这组模式串」时，把 KMP 页签的输入框也一并换掉
+  kmpLoad: (s) => { kmp.load(s); kmp.runCompare(); }
+});
 const dbg = initDebugPanel(bank);
 
 quiz.fillChapters();

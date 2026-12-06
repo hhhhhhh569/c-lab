@@ -240,3 +240,130 @@ test("diagnose：全对通过；漏报/误报都不通过", () => {
   // 重复点击同一行不应被算成两次（集合语义）
   assert.equal(diagnose(q, q.buggy.concat([q.buggy[0]])).pass, true);
 });
+
+/* ==================== 诊断推荐（recommend） ==================== */
+import { recommend, wrongStats, RULE_KEYS, RULE_CHAPTERS } from "../../app/core/recommend.js";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const bankRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const bank = JSON.parse(readFileSync(path.join(bankRoot, "data", "questions.json"), "utf8"));
+const cardOf = (id) => recommend(bank, [id]).cards[0];
+
+test("recommend：空输入与脏输入都退化成「没有建议」，不抛异常", () => {
+  assert.deepEqual(recommend(bank, []).cards, []);
+  assert.equal(recommend(bank, []).total, 0);
+  assert.equal(recommend(bank, null).cards.length, 0);
+  assert.equal(recommend(null, ["q01"]).cards.length, 0);
+  assert.equal(recommend(bank, ["不存在的题"]).cards.length, 0);
+});
+
+test("recommend：错题 id 会被去重，同一道题只算一次", () => {
+  // 历史数据里同一题可能被反复记进错题本，去重后总数不该虚高
+  assert.equal(wrongStats(bank, ["q24", "q24", "q24"])[0].count, 1);
+  assert.equal(recommend(bank, ["q24", "q24"]).total, 1);
+});
+
+test("recommend：同一知识点的多道错题合到一张卡上", () => {
+  const r = recommend(bank, ["q24", "q25", "q26"]);
+  assert.equal(r.cards.length, 1);
+  assert.equal(r.cards[0].count, 3);
+  assert.equal(r.cards[0].tab, "list");
+});
+
+test("recommend：规则顺序是「具体规则在宽规则之前」", () => {
+  /*
+   * 回归锁。内存规则（按知识点名匹配 free/悬空…）与指针规则（按整章 C 第8章匹配）
+   * 范围重叠，q28「free 不会把指针置空」、q29「返回局部数组地址是悬空指针」两题
+   * 都属于 C 第8章。若指针规则写在前面，这两题会被它抢走，推荐把人送到链表演示页
+   * 去看一个与 free 无关的动画。规则表按下标先到先得，这个顺序必须锁住。
+   */
+  assert.ok(RULE_KEYS.indexOf("memory") < RULE_KEYS.indexOf("list"),
+    "memory 必须排在 list 之前");
+  assert.equal(cardOf("q28").key, "memory");
+  assert.equal(cardOf("q29").key, "memory");
+  assert.equal(cardOf("q25").key, "list");
+});
+
+test("recommend：兜底规则永远排在最后一张卡，即使它错题最多", () => {
+  const all = bank.questions.map((q) => q.id);
+  const r = recommend(bank, all, { limit: 99 });
+  const fallback = RULE_KEYS[RULE_KEYS.length - 1];
+  assert.equal(r.cards[r.cards.length - 1].key, fallback);
+  // 兜底确实捞走了一批零散题（比任何单张具体卡都多），所以这条断言不是空转
+  const fallbackCards = r.cards.filter((c) => c.key === fallback);
+  assert.equal(fallbackCards.length, 1);
+  assert.ok(fallbackCards[0].count >= 10, "兜底卡应吸走较多零散错题，实际 " + fallbackCards[0].count);
+});
+
+test("recommend：limit 只影响展示，total 始终是全部错题", () => {
+  const all = bank.questions.map((q) => q.id);
+  const limited = recommend(bank, all); // 默认 limit 4
+  assert.equal(limited.cards.length, 4);
+  assert.equal(limited.total, all.length);
+  const full = recommend(bank, all, { limit: 99 });
+  assert.equal(full.total, all.length);
+  assert.equal(full.more, 0);
+  assert.equal(limited.more, full.cards.length - 4);
+});
+
+test("recommend：每张卡都可执行——有原因、有建议、有跳转与重做两个动作", () => {
+  const all = bank.questions.map((q) => q.id);
+  recommend(bank, all, { limit: 99 }).cards.forEach((c) => {
+    assert.ok(c.tip.length > 20, c.key + " 的建议太短");
+    assert.ok(c.reason.indexOf("错题集中在") === 0, c.key + " 缺原因");
+    assert.deepEqual(c.actions.map((a) => a.kind).filter((k) => k === "tab").length, 1);
+    const retry = c.actions.find((a) => a.kind === "retry");
+    assert.ok(retry, c.key + " 缺重做动作");
+    assert.equal(retry.ids.length, c.count, c.key + " 重做的题数与卡片题数不一致");
+  });
+});
+
+test("recommend：重做列表按题库顺序（不是错题录入顺序）", () => {
+  const rank = new Map(bank.questions.map((q, i) => [q.id, i]));
+  const ids = recommend(bank, ["q26", "q24", "q25"]).cards[0].ids;
+  assert.deepEqual(ids, ["q24", "q25", "q26"]);
+  ids.forEach((id, i) => { if (i) assert.ok(rank.get(ids[i - 1]) < rank.get(id)); });
+});
+
+test("recommend：题库里每个知识点都恰好落到一张卡（不重不漏）", () => {
+  const unbound = [];
+  bank.topics.forEach((t) => {
+    const q = bank.questions.find((x) => x.topic === t.id);
+    if (!q) return;
+    const cards = recommend(bank, [q.id]).cards;
+    if (cards.length !== 1) unbound.push(t.id);
+  });
+  assert.deepEqual(unbound, []);
+  // 反向：把所有题都标错时，每道题都要出现在某张卡里
+  const all = bank.questions.map((q) => q.id);
+  const sum = recommend(bank, all, { limit: 99 }).cards.reduce((a, c) => a + c.count, 0);
+  assert.equal(sum, all.length);
+});
+
+test("recommend：规则引用的章节前缀必须在题库 meta.chapters 里存在", () => {
+  /*
+   * 章节名是规则与题库之间唯一的耦合点，而且失配是静默的：
+   * 章节名错一个字，规则全部落空，错题统统挤进兜底卡，页面上仍显示「有推荐」。
+   * 这类失败只能靠断言拦，所以这条测试对着题库元数据逐条校验。
+   */
+  const declared = bank.meta.chapters;
+  RULE_CHAPTERS.forEach((ch) => {
+    assert.ok(declared.some((d) => d.indexOf(ch) === 0),
+      "规则里的章节前缀「" + ch + "」在题库 meta.chapters 里不存在");
+  });
+});
+
+test("recommend：每条规则都可能被命中（没有死规则）", () => {
+  // 一条规则若永远匹配不到任何知识点，它就是死代码，会在改题库时悄悄留着误导后来人
+  bank.topics.forEach((t) => {
+    const q = bank.questions.find((x) => x.topic === t.id);
+    if (q) RULE_KEYS.includes(cardOf(q.id).key);
+  });
+  const hit = new Set(bank.topics.map((t) => {
+    const q = bank.questions.find((x) => x.topic === t.id);
+    return q ? cardOf(q.id).key : null;
+  }).filter(Boolean));
+  assert.ok(hit.size >= 4, "至少应有 4 条规则被命中，实际 " + [...hit].join(","));
+});

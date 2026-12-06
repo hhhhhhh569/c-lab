@@ -10,6 +10,7 @@ import { esc, highlight } from "../app/core/html.js";
 import { longestBorder, buildKmp, bruteMatch, kmpMatch, compareMatch, KMP_EDGE_CASES } from "../app/core/kmp.js";
 import { shuffle, pickQuestions, chaptersWithQuestions, grade } from "../app/core/quiz.js";
 import { createProgress, sortByBankOrder, LS_KEY } from "../app/core/progress.js";
+import { recommend, wrongStats, RULE_KEYS, RULE_CHAPTERS, TAB_LABEL } from "../app/core/recommend.js";
 import { commentsOf, buildSearchIndex, searchIndex, snippetAt } from "../app/core/search.js";
 import { godboltUrl, decodeGodboltUrl } from "../app/core/godbolt.js";
 import { highlightC } from "../app/core/highlight.js";
@@ -473,6 +474,158 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   const tooShort = bank.questions.filter((q) =>
     [0, 1, 2, 3].filter((i) => i !== q.answer).some((i) => String(q.whyNot[i] || "").length < 8));
   eq("理由都不算太短", tooShort.length, 0);
+}
+
+/* ==================== 17. 诊断推荐 ==================== */
+{
+  /* ---- 聚合 ---- */
+  const s0 = wrongStats(bank, []);
+  eq("空错题本聚合为 0 类", s0.length, 0);
+  eq("空错题本推荐 0 张卡", recommend(bank, []).cards.length, 0);
+  eq("null 错题本不崩", recommend(bank, null).cards.length, 0);
+  eq("bank 为 null 不崩", recommend(null, ["q01"]).cards.length, 0);
+  eq("未知 id 不进推荐", recommend(bank, ["不存在的题"]).cards.length, 0);
+
+  const q24 = bank.questions.find((q) => q.id === "q24");
+  const q27 = bank.questions.find((q) => q.id === "q27");
+  ok("q24/q27 都指向同一张指针卡", recommend(bank, [q24.id, q27.id]).cards.length === 1);
+  const dup = wrongStats(bank, ["q24", "q24", "q24"]);
+  eq("重复 id 去重（不虚高）", dup.reduce((a, x) => a + x.count, 0), 1);
+  eq("重复 id 后总数仍为 1", recommend(bank, ["q24", "q24"]).total, 1);
+
+  /* ---- 每条规则都要能命中，且 tab 必须真实存在 ---- */
+  /*
+   * 先写断言再写规则的好处：任何一条规则写错了页签名（比如把「C 陷阱」写成 traps2），
+   * 这里就会红，而不是等到用户点了按钮没反应才发现。
+   */
+  const tabsUsed = new Set();
+  const unboundTopics = [];
+  bank.topics.forEach((t) => {
+    const q = bank.questions.find((x) => x.topic === t.id);
+    if (!q) return;
+    const c = recommend(bank, [q.id]).cards;
+    if (c.length !== 1) { unboundTopics.push(t.id + " -> " + c.length + " 张卡"); return; }
+    tabsUsed.add(c[0].tab);
+    if (!TAB_LABEL[c[0].tab]) unboundTopics.push(t.id + " 指向未知页签 " + c[0].tab);
+  });
+  eq("每个知识点恰好落到 1 张卡，且页签都有标签", unboundTopics.length, 0);
+
+  // 页签必须真在 index.html 里有对应面板
+  const html = fs.readFileSync(path.join(root, "app", "index.html"), "utf8");
+  const missingPanel = [...tabsUsed].filter((tb) => html.indexOf('data-panel="' + tb + '"') === -1);
+  eq("推荐指向的页签在 index.html 里都存在", missingPanel.length, 0);
+
+  /*
+   * 规则依赖的章节前缀必须在题库 meta.chapters 里真实存在。
+   * 这是最隐蔽的一类失配：章节名改一个字（多一个空格、编号换个写法），
+   * 规则就全部落空，错题统统挤进兜底卡——页面上看起来「有推荐」，其实一条都没推对。
+   * 所以这里对着元数据逐条校验，而不是靠人记得。
+   */
+  const declared = (bank.meta && bank.meta.chapters) || [];
+  const orphan = RULE_CHAPTERS.filter((ch) => !declared.some((d) => d.indexOf(ch) === 0));
+  eq("规则用到的章节前缀都存在于题库 meta.chapters", orphan.length, 0, orphan.join(","));
+  /*
+   * 反过来「每个章节都要被 RULE_CHAPTERS 覆盖」是错的：C 第1–5、7、10 章与
+   * 「栈」「排序」等是靠 name 正则命中的，它们的章节名本来就不该进这张表。
+   * 真正需要保证的「每道题都落到某张卡」由上一条「每个知识点恰好落到 1 张卡」断言覆盖，
+   * 所以这里不重复设一个会误报的阈值。
+   */
+
+  /* ---- 几个关键映射：错了就该被指到对的页签 ---- */
+  const mapOf = (qid) => recommend(bank, [qid]).cards[0];
+  eq("指针题指向「链表演示」", mapOf("q25").tab, "list");
+  eq("free 不置空指向「C 陷阱」", mapOf("q28").tab, "traps");
+  eq("KMP 题指向 KMP 页", mapOf("q41").tab, "kmp");
+  eq("KMP 卡片带手算串", mapOf("q41").preset, "ababa");
+  eq("二叉树题指向「树遍历」", mapOf("q43").tab, "tree");
+  eq("排序题指向「排序动画」", mapOf("q47").tab, "sort");
+  eq("图题指向「数据结构」", mapOf("q45").tab, "ds");
+  eq("未归类的零散题落到兜底", mapOf("q08").key, "debug");
+  ok("兜底卡片的 key 就是 RULE_KEYS 最后一条", mapOf("q08").key === RULE_KEYS[RULE_KEYS.length - 1]);
+
+  /*
+   * 规则顺序的回归锁：内存规则必须排在指针规则之前。
+   * 这两条的范围重叠（q28「free 不会把指针置空」、q29「返回局部数组地址」都在 C 第8章），
+   * 而指针规则是按整章吃的宽规则。曾经把指针写在前面，结果这两道题的推荐被
+   * 指到链表演示页——一个跟 free 无关的动画。这条断言就是防止再次调换顺序。
+   */
+  ok("内存规则排在指针规则之前（否则 free/悬空会被整章规则抢走）",
+    RULE_KEYS.indexOf("memory") < RULE_KEYS.indexOf("list"));
+
+  /* ---- 卡片内容与动作 ---- */
+  const c = mapOf("q41");
+  ok("卡片有原因说明", c.reason.indexOf("错题集中在") === 0);
+  ok("卡片有可执行的建议", c.tip.length > 20);
+  ok("每张卡都有跳页签动作", c.actions.some((a) => a.kind === "tab"));
+  ok("每张卡都有重做动作", c.actions.some((a) => a.kind === "retry"));
+  const retryAct = c.actions.find((a) => a.kind === "retry");
+  eq("重做动作的 id 数 = 卡片题数", retryAct.ids.length, c.count);
+  ok("重做动作文案含题数", retryAct.label.indexOf(String(c.count)) !== -1);
+
+  /* ---- 顺序：具体规则在前，兜底垫底；同类内错题多的在前 ---- */
+  const all = bank.questions.map((q) => q.id);
+  const fallbackKey = RULE_KEYS[RULE_KEYS.length - 1]; // 兜底规则定义为最后一条
+  const r = recommend(bank, all);
+  const lastKey = r.cards[r.cards.length - 1].key;
+  ok("兜底卡不在第一张", r.cards[0].key !== fallbackKey);
+  eq("limit 默认给 4 张", r.cards.length, 4);
+  ok("提示还有更多类", r.more > 0 && typeof r.more === "number");
+  eq("total = 全部错题数", r.total, bank.questions.length);
+  const noLimit = recommend(bank, all, { limit: 99 });
+  eq("limit 放大后 more=0", noLimit.more, 0);
+  eq("全部卡数 = 命中的规则条数", noLimit.cards.length,
+    new Set(noLimit.cards.map((x) => x.key)).size);
+  ok("卡数不超过规则总数", noLimit.cards.length <= RULE_KEYS.length,
+    noLimit.cards.length + "/" + RULE_KEYS.length);
+  ok("更多类 = 全部卡数 - 4", noLimit.cards.length - 4 === r.more,
+    r.cards.length + "/" + noLimit.cards.length + "/" + r.more);
+  // 兜底一定在最后一张（按错题数它往往最大，但排序时必须垫底）
+  eq("全部错题时兜底卡排在最末", noLimit.cards[noLimit.cards.length - 1].key, fallbackKey);
+
+  const counts = noLimit.cards.map((x) => x.count);
+  ok("同类按错题数降序（兜底除外）", (() => {
+    const nonFallback = noLimit.cards.filter((x) => x.key !== fallbackKey).map((x) => x.count);
+    const sorted = nonFallback.slice().sort((a, b) => b - a);
+    return nonFallback.join() === sorted.join();
+  })(), counts.join(","));
+
+  /* ---- 重做列表的顺序按题库，不按错题录入顺序 ---- */
+  const shuffledWrong = ["q32", "q24", "q29"];
+  const cardIds = recommend(bank, shuffledWrong).cards[0].ids;
+  const rank = new Map(bank.questions.map((q, i) => [q.id, i]));
+  ok("重做列表按题库顺序排", cardIds.every((id, i) =>
+    i === 0 || rank.get(cardIds[i - 1]) < rank.get(id)), cardIds.join(","));
+
+  /* ---- 全部错题：不丢题 ---- */
+  const sum = noLimit.cards.reduce((a, x) => a + x.count, 0);
+  eq("所有错题都被某张卡覆盖", sum, bank.questions.length);
+}
+
+/* ==================== 18. 抽题：custom 模式（推荐区用） ==================== */
+{
+  const rng = () => 0.5; // custom 不洗牌，固定值只为满足签名
+  const ids = ["q05", "q01", "q03"];
+  const cu = pickQuestions("custom", { ids: ids }, { bank, wrong: [], rng });
+  eq("custom 抽到 3 题", cu.list.length, 3);
+  ok("custom 只给指定的题", cu.list.every((q) => ids.indexOf(q.id) !== -1));
+  // 关键差异：custom 必须按题库顺序，方便对照推荐卡片；wrong 模式是洗牌的
+  const rank = new Map(bank.questions.map((q, i) => [q.id, i]));
+  ok("custom 按题库顺序排列", cu.list.every((q, i) =>
+    i === 0 || rank.get(cu.list[i - 1].id) < rank.get(q.id)),
+    cu.list.map((q) => q.id).join(","));
+  eq("custom 提示语含题数", cu.meta.hint.indexOf("3") !== -1, true);
+
+  // 传入的 id 在题库里被删掉了 → 不崩，只是抽不到；也不留空壳
+  const missing = pickQuestions("custom", { ids: ["q01", "已删除的题"] }, { bank, wrong: [], rng });
+  eq("custom 忽略已不存在的 id", missing.list.length, 1);
+
+  const empty = pickQuestions("custom", { ids: [] }, { bank, wrong: [], rng });
+  eq("custom 空 ids 给 0 题", empty.list.length, 0);
+  ok("custom 空 ids 有提示", empty.meta.hint.length > 0);
+
+  // 两个模式都要有 label，UI 的 modeHint 依赖它区分文案
+  ok("custom 有 label", cu.meta.label.length > 0);
+  ok("wrong 有 label", pickQuestions("wrong", {}, { bank, wrong: [], rng }).meta.label.length > 0);
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

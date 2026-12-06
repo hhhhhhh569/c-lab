@@ -73,6 +73,12 @@
         <span>错题本 <b id="qWrongN">0</b></span>
         <button class="btn ghost" id="qReset">重做本组</button>
       </div>
+
+      <!--
+        诊断推荐区：默认隐藏，一组题答完后才出现（不常驻，避免变成广告栏）。
+        内容完全由 core/recommend.js 从错题本 + 题库 topic 推出来。
+      -->
+      <div id="quizReco" class="reco hidden"></div>
       <p class="hint" style="margin-top:0">
         键盘也能答：按 <code>1</code> <code>2</code> <code>3</code> <code>4</code> 选中对应选项，
         按 <code>Enter</code> 提交当前题的答案，按 <code>n</code> 跳到下一题。

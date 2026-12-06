@@ -3,13 +3,18 @@ import { $, el } from "./dom.js";
 import { esc } from "../core/html.js";
 import { pickQuestions, chaptersWithQuestions } from "../core/quiz.js";
 import { sortByBankOrder } from "../core/progress.js";
+import { recommend } from "../core/recommend.js";
 
 /**
  * @param {object} bank            题库
  * @param {object} progress        core/progress.js 的实例
  * @param {Function} onAnswered    答完一题后的回调（刷新搜索索引等）
+ * @param {{switchTab?:Function, kmpLoad?:Function}} [hooks]
+ *   推荐卡片的动作要跳页签 / 载入 KMP 模式串，这两个能力不属于自测面板，
+ *   所以从外部注入。缺省时按钮仍然渲染，但点了不会有反应（测试里就是这样跑）。
  */
-export function initQuiz(bank, progress, onAnswered) {
+export function initQuiz(bank, progress, onAnswered, hooks) {
+  const hk = hooks || {};
   const quizList = $("quizList");
   const qDoneEl = $("qDone");
   const qTotalEl = $("qTotal");
@@ -26,6 +31,12 @@ export function initQuiz(bank, progress, onAnswered) {
 
   let quizSet = [];
   let quizState = [];
+  /*
+   * 当前这一组是不是「推荐区点进来的重做题」。
+   * 单独记一个标记，而不是把 "custom" 塞进 modeSelect：那会让下拉框出现一个
+   * 用户无法主动选中的幽灵选项，也会让 renderMeta 的提示跟下拉框对不上。
+   */
+  let retrySet = false;
 
   /* ---------- 进度条 ---------- */
   function renderMastery() {
@@ -50,22 +61,38 @@ export function initQuiz(bank, progress, onAnswered) {
     chapterSelect.style.display = mode === "chapter" ? "" : "none";
     qWrongNEl.textContent = progress.wrong.length;
     renderMastery();
-    modeHint.textContent = mode === "all"
-      ? "共 " + bank.questions.length + " 道"
-      : mode === "wrong" && progress.wrong.length === 0
-        ? "错题本是空的——先在别的模式里做错几道"
-        : "";
+    modeHint.textContent = retrySet
+      ? "重做推荐里的 " + quizSet.length + " 道"
+      : mode === "all"
+        ? "共 " + bank.questions.length + " 道"
+        : mode === "wrong" && progress.wrong.length === 0
+          ? "错题本是空的——先在别的模式里做错几道"
+          : "";
   }
 
   /* ---------- 一组的开始与渲染 ---------- */
   function startQuiz() {
-    const mode = modeSelect.value;
-    const r = pickQuestions(mode, { chapter: chapterSelect.value }, {
-      bank,
-      wrong: progress.wrong
-    });
+    retrySet = false;
+    runQuiz();
+  }
+
+  /** 由推荐卡片的「重做这 N 道」调用：直接按 id 组一组题。 */
+  function startRetry(ids) {
+    retrySet = true;
+    runQuiz(ids);
+  }
+
+  function runQuiz(customIds) {
+    const r = retrySet
+      ? pickQuestions("custom", { ids: customIds }, { bank, wrong: progress.wrong })
+      : pickQuestions(modeSelect.value, { chapter: chapterSelect.value }, {
+        bank,
+        wrong: progress.wrong
+      });
     quizSet = r.list;
     quizState = quizSet.map(() => ({ answered: false, right: false, picked: -1 }));
+    // 先刷元信息：modeHint 要说明「这是推荐题」，它依赖 quizSet.length 与 retrySet
+    renderMeta();
     renderQuiz();
   }
 
@@ -79,7 +106,10 @@ export function initQuiz(bank, progress, onAnswered) {
 
   function emptyNotice() {
     const em = el("div", "empty-big");
-    if (modeSelect.value === "wrong") {
+    if (retrySet) {
+      // 推荐里的题可能刚被答对清出错题本，这时按 id 就抽不到东西了
+      em.innerHTML = "这几道题已经不在错题本里了。<br>说明你已经做对了——换个模式继续。";
+    } else if (modeSelect.value === "wrong") {
       em.innerHTML = "错题本还是空的。<br>先去「随机 10 题」做几道，答错的会自动进这里。";
     } else if (modeSelect.value === "chapter") {
       em.innerHTML = "这个章节暂时没有题目。<br>换一个章节，或在 <code>data/questions.json</code> 里补几道。";
@@ -89,10 +119,84 @@ export function initQuiz(bank, progress, onAnswered) {
     return em;
   }
 
+  /* ---------- 诊断推荐区 ---------- */
+  /*
+   * 出现时机：这一组题全部答完之后。
+   * 不常驻的理由：一组题还没做完时，错题本反映的是「上一次练习」的旧结果，
+   * 拿它来推荐会指错方向；做完了才是一次完整的观测。
+   * 代价是「全部题目」模式下要答完 48 道才出现——所以下面额外放宽了一条：
+   * 只要本组已经出现过错题（错题本里确实有本组的题），就提前给出来。
+   */
+  function recoDue() {
+    if (quizState.length === 0) return false;
+    if (quizState.every((s) => s.answered)) return true;
+    const inSet = progress.wrong.some((id) => quizSet.some((q) => q.id === id));
+    return inSet && quizState.some((s) => s.answered);
+  }
+
+  function renderReco() {
+    const box = $("quizReco");
+    if (!box) return;
+    box.innerHTML = "";
+    const r = recommend(bank, progress.wrong, { limit: 4 });
+    if (!recoDue() || r.cards.length === 0) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+
+    const head = el("div", "reco-head");
+    const h = el("h3", "", "接下来练什么");
+    const sub = el("span", "reco-sub", "错题本里 " + r.total + " 道，按知识点归了 " + r.cards.length + " 类");
+    head.appendChild(h);
+    head.appendChild(sub);
+    box.appendChild(head);
+    const why = el("p", "reco-sub", "这不是随机推荐：下面是按你的错题知识点推的，每题都指到能看懂它那个页签。");
+    box.appendChild(why);
+
+    r.cards.forEach((card) => {
+      const c = el("div", "reco-card");
+      const t = el("p", "reco-title");
+      t.innerHTML = esc(card.title) + ' <span class="reco-n">×' + card.count + "</span>";
+      const reason = el("p", "reco-reason", card.reason);
+      const tip = el("p", "reco-tip", card.tip);
+      const acts = el("div", "reco-actions");
+      card.actions.forEach((a) => {
+        const b = el("button", "btn ghost", a.label);
+        b.type = "button";
+        b.addEventListener("click", () => runAction(a));
+        acts.appendChild(b);
+      });
+      c.appendChild(t);
+      c.appendChild(reason);
+      c.appendChild(tip);
+      c.appendChild(acts);
+      box.appendChild(c);
+    });
+
+    if (r.more > 0) {
+      const more = el("p", "reco-more", "还有 " + r.more + " 类错题没列出来——先解决上面这些，再回来看。");
+      box.appendChild(more);
+    }
+  }
+
+  /** 推荐卡片上的动作：跳页签 / 载入 KMP 串 / 重做指定题。 */
+  function runAction(a) {
+    if (a.kind === "tab") {
+      if (hk.switchTab) hk.switchTab(a.tab);
+    } else if (a.kind === "kmp") {
+      if (hk.switchTab) hk.switchTab("kmp");
+      if (hk.kmpLoad) hk.kmpLoad(a.preset);
+    } else if (a.kind === "retry") {
+      startRetry(a.ids);
+    }
+  }
+
   function renderQuiz() {
     quizList.innerHTML = "";
     qTotalEl.textContent = quizSet.length;
     updateScore();
+    renderReco();
 
     if (quizSet.length === 0) {
       quizList.appendChild(emptyNotice());
@@ -162,6 +266,8 @@ export function initQuiz(bank, progress, onAnswered) {
         if (hasWhyNot) whyNotBox.classList.add("show");
         renderMeta();
         updateScore();
+        // 答完一题就可能满足「推荐条件」，所以这里也要重算一次
+        renderReco();
         if (onAnswered) onAnswered();
       }
 
@@ -287,7 +393,9 @@ export function initQuiz(bank, progress, onAnswered) {
   return {
     renderMastery,
     renderMeta,
+    renderReco,
     startQuiz,
+    startRetry,
     renderQuiz,
     fillChapters,
     /** 键盘测试用：把当前光标设到第 q 题、第 o 个选项。 */

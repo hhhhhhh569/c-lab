@@ -14,6 +14,14 @@
  *
  * 用法：node tools/e2e.mjs
  * 依赖：playwright-core（本机浏览器）或 playwright（自带 chromium）。
+ *
+ * 【重要环境提醒】本机这个仓库会被两种 node 跑到：
+ *   - Windows 的 node（PowerShell / cmd 下）：能找到 C:\Program Files 下的 Edge，E2E 真跑。
+ *   - WSL 里的 Linux node（`bash verify.sh` 走的就是这条）：它看不到 Windows 盘符，
+ *     候选路径全部 existsSync=false，于是「跳过」。这不是浏览器没装，是两套环境不互通；
+ *     反过来从 WSL 调 Windows 的 node.exe 也不行（Exec format error）。
+ * 所以脚本把「WSL 里的 Linux node」单独识别出来，给一句能照着做的提示，
+ * 而不是混进普通的 SKIP——否则 verify.sh 的 E2E 一步会一直是绿的假信号。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +29,16 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/** 是不是「WSL/Linux 的 node 跑在 Windows 仓库上」这种注定找不到浏览器的组合。 */
+function looksLikeWsl() {
+  if (process.platform !== "linux") return false;
+  try {
+    return /microsoft|WSL/i.test(fs.readFileSync("/proc/version", "utf8"));
+  } catch {
+    return false;
+  }
+}
 const PAGE = "file:///" + path.join(root, "index.html").replace(/\\/g, "/");
 
 const LOCAL_BROWSERS = [
@@ -53,7 +71,18 @@ if (!choice) {
     console.log("FAIL 要求跑 E2E（CLAB_REQUIRE_E2E=1），但找不到任何可用浏览器");
     process.exit(1);
   }
-  console.log("SKIP 找不到可用浏览器（本机 Edge/Chrome 与 playwright 自带 chromium 都没有），跳过 E2E");
+  /*
+   * 区分两种「找不到」：浏览器真的没装（正常跳过）vs 跑在 WSL 的 Linux node 里
+   * 根本看不见 Windows 的 Edge（本机特有，跳过会掩盖问题）。后者给一条能照做的指令。
+   */
+  if (looksLikeWsl()) {
+    console.log("SKIP 当前是 WSL 里的 Linux node，看不到 Windows 的浏览器，跳过 E2E。");
+    console.log("     想真跑这一步，请在 Windows 侧执行：");
+    console.log("       powershell -Command \"node tools/e2e.mjs\"");
+    console.log("     或设 CLAB_BROWSER 指向可执行文件（Linux 侧需是 WSL 路径，且通常仍起不来）。");
+  } else {
+    console.log("SKIP 找不到可用浏览器（本机 Edge/Chrome 与 playwright 自带 chromium 都没有），跳过 E2E");
+  }
   process.exit(0);
 }
 
@@ -185,7 +214,99 @@ try {
   await page.waitForTimeout(300);
   ok("搜索能命中 C 陷阱", await page.locator("#searchHits .hit").count() > 0);
 
-  /* ---------- 10. 没有页面级 JS 错误 ---------- */
+  /* ---------- 10. 诊断推荐区（真浏览器里的完整链路） ---------- */
+  /*
+   * 这一段专门验「数据 → 渲染 → 点击动作」三层都通：
+   * 先往 localStorage 里写一批真实错题 id（指针 + KMP），刷新后自测页应给出推荐卡；
+   * 再点「去…看看」确认真的切了页签、点 KMP 卡确认模式串被送进 KMP 输入框。
+   * 用真实题库 id 而不是编造：编造的 id 会被静默跳过，测出来是空的。
+   */
+  await page.evaluate(() => {
+    window.localStorage.setItem("clab.v1", JSON.stringify({
+      wrong: ["q24", "q25", "q26", "q41", "q42"],
+      mastered: []
+    }));
+  });
+  await page.reload();
+  await page.locator('.tab[data-panel="quiz"]').click();
+  // 切到「只抽错题」，这样一组题里就含错题，答一道即触发推荐
+  await page.locator("#modeSelect").selectOption("wrong");
+  ok("只抽错题模式下本组 = 5 道", await page.locator(".qbox").count() === 5,
+    String(await page.locator(".qbox").count()));
+
+  // 故意答错第一题（点非答案选项由页面自己决定，这里直接点第 4 个再断言错题数不减即可）
+  const recoBox = page.locator(".qbox").first();
+  await recoBox.locator(".opt").nth(0).click();
+  await page.waitForTimeout(100);
+  ok("答完一题后推荐区出现", await page.locator("#quizReco .reco-card").count() > 0,
+    String(await page.locator("#quizReco .reco-card").count()));
+  ok("推荐区有标题", await page.locator("#quizReco h3").count() === 1);
+  ok("推荐区解释了推荐依据", (await page.locator("#quizReco .reco-reason").first().textContent())
+    .includes("错题集中在"));
+  /*
+   * 这里只能断言「不超过上限 4」，不能断言「等于 4」：
+   * 5 道错题落在 2 个知识点分类里（指针 3 道 + KMP 2 道），合法结果就是 2 张卡。
+   * 上限该由 limit 保证，具体张数由数据决定——写成等于就是把自己的算术当成规格。
+   */
+  ok("推荐卡不超过上限 4 张", await page.locator("#quizReco .reco-card").count() <= 4,
+    String(await page.locator("#quizReco .reco-card").count()));
+  // 指针与 KMP 两类都应出现
+  const cardTitles = await page.locator("#quizReco .reco-title").allTextContents();
+  ok("推荐卡覆盖指针与 KMP 两类",
+    cardTitles.some((t) => t.includes("指针")) && cardTitles.some((t) => t.includes("串匹配")),
+    cardTitles.join(" | "));
+
+  // 每张卡的重做按钮都带题数
+  const retryBtn = page.locator("#quizReco .reco-card").first()
+    .locator(".reco-actions button", { hasText: "重做这" }).first();
+  ok("卡片有「重做这 N 道」按钮", await retryBtn.count() > 0);
+  await retryBtn.click();
+  await page.waitForTimeout(100);
+  const retryN = await page.locator(".qbox").count();
+  ok("点重做后本组题数变成推荐的那几道", retryN > 0 && retryN < 5, String(retryN));
+  ok("重做后提示语说明是推荐题",
+    (await page.locator("#modeHint").textContent()).includes("推荐"),
+    await page.locator("#modeHint").textContent());
+
+  // 跳页签动作：点指针卡的「去…看看」应切到链表演示
+  await page.evaluate(() => {
+    window.localStorage.setItem("clab.v1", JSON.stringify({
+      wrong: ["q24", "q25", "q26"], mastered: []
+    }));
+  });
+  await page.reload();
+  await page.locator('.tab[data-panel="quiz"]').click();
+  await page.locator("#modeSelect").selectOption("wrong");
+  await page.locator(".qbox").first().locator(".opt").nth(0).click();
+  await page.waitForTimeout(100);
+  await page.locator("#quizReco .reco-card").first()
+    .locator(".reco-actions button", { hasText: "去「" }).first().click();
+  await page.waitForTimeout(100);
+  ok("点「去看看」切到了链表演示页",
+    await page.locator("#panel-list:not(.hidden)").count() === 1,
+    "可见面板数 " + await page.locator("#panel-list:not(.hidden)").count());
+
+  // KMP 卡：跳页签并把手算串填进输入框
+  await page.evaluate(() => {
+    window.localStorage.setItem("clab.v1", JSON.stringify({
+      wrong: ["q41", "q42"], mastered: []
+    }));
+  });
+  await page.reload();
+  await page.locator('.tab[data-panel="quiz"]').click();
+  await page.locator("#modeSelect").selectOption("wrong");
+  await page.locator(".qbox").first().locator(".opt").nth(0).click();
+  await page.waitForTimeout(100);
+  await page.locator("#quizReco .reco-card").first()
+    .locator(".reco-actions button", { hasText: "手算" }).first().click();
+  await page.waitForTimeout(100);
+  ok("点 KMP 手算按钮切到了 KMP 页",
+    await page.locator("#panel-kmp:not(.hidden)").count() === 1,
+    "可见面板数 " + await page.locator("#panel-kmp:not(.hidden)").count());
+  eq("KMP 输入框被填上了推荐串", await page.locator("#kmpInput").inputValue(), "ababa");
+  ok("KMP 表已按推荐串重算", await page.locator("#kmpTable tbody tr").count() > 0);
+
+  /* ---------- 11. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {
   ok("E2E 执行未抛异常", false, String(e && e.message));
