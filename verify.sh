@@ -60,20 +60,26 @@ if node --test tools/unit/*.test.mjs; then echo "[OK] node:test"; else echo "[FA
 
 echo ""
 echo "===== E2E（真实浏览器：答题 → 解析 → 刷新后进度还在） ====="
-# 没有可用浏览器时脚本自己输出 SKIP 并以 0 退出。
-# 注意：本机的 `bash` 是 WSL 的 bash，里面的 node 是 Linux 版，看不到 Windows 盘符下的
-# Edge/Chrome，所以这一步在 WSL 里必然 SKIP，而在 Windows 侧执行时才会真跑。
-# 因此这里把输出抓下来区分「真跑通过」与「跳过」，不再让跳过显示成 [OK] e2e。
-#   CI 想强制要求真跑，设 CLAB_REQUIRE_E2E=1（e2e.mjs 会自己 fail）。
+# E2E 的输出必须**始终**回显出来（逐条用例结果 + 最后的 ALL PASS/FAILURES），
+# 不能只印一个 [OK]/[SKIP] 就走。
+#
+# 为什么：CI 里曾经只见 "===== E2E... =====" 紧跟 "[OK] e2e"，没有任何用例行——
+# 结果是「这步到底真跑没跑、跑了哪些断言」在日志里根本没法查证。汇总字样
+# 可以撒谎（脚本 bug、0 用例、条件写错都会给出 [OK]），逐条用例不会。
+#
+# 跳过 ≠ 通过：本机 `bash` 是 WSL 的 bash，其中 node 是 Linux 版，看不到 Windows
+# 盘符下的 Edge/Chrome，所以这一步在本机必然 SKIP；CI 侧靠 CLAB_REQUIRE_E2E=1
+# 强制真跑（此时找不到浏览器会让 e2e.mjs 自己 fail）。
 if node tools/e2e.mjs > "$ROOT/.e2e.log" 2>&1; then
-  if grep -q "SKIP" "$ROOT/.e2e.log"; then
-    echo "[SKIP] e2e —— 未真跑（下面说明原因；要真跑请在 Windows 侧执行 node tools/e2e.mjs）"
-    sed 's/^/       /' "$ROOT/.e2e.log"
+  if grep -q "^SKIP" "$ROOT/.e2e.log"; then
+    echo "[SKIP] e2e —— 未真跑（原因见下；要真跑请在 Windows 侧执行 node tools/e2e.mjs）"
   else
     echo "[OK] e2e"
   fi
+  # 无论通过还是跳过，逐条结果都打出来
+  sed 's/^/       /' "$ROOT/.e2e.log"
 else
-  echo "[FAIL] e2e"; cat "$ROOT/.e2e.log"; FAIL=1
+  echo "[FAIL] e2e"; sed 's/^/       /' "$ROOT/.e2e.log"; FAIL=1
 fi
 rm -f "$ROOT/.e2e.log"
 

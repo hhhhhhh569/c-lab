@@ -231,7 +231,11 @@ node tools/e2e.mjs              # E2E：真实浏览器 file:// 打开 → 答�
 
 `tools/unit/` 用 `node:test` 再覆盖一遍边界（跑不跑 E2E 都不影响它）；`tools/e2e.mjs` 优先用本机已装的 Edge/Chrome，找不到就 SKIP——CI 里会用 `CLAB_REQUIRE_E2E=1` 强制要求它真跑，避免「浏览器没装好 → 静默跳过 → 假绿」。
 
-> **本机的一个坑**：这台机器上的 `bash` 是 **WSL 的 bash**，里面的 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge/Chrome，所以 `bash verify.sh` 里的 E2E 一步**必然跳过**（反向也不通：从 WSL 调 `node.exe` 会报 `Exec format error`）。因此 `verify.sh` 现在把这一步的输出抓下来，跳过时打印成 `[SKIP] e2e —— 未真跑` 并附上原因和「请在 Windows 侧执行」的指令，**不再让跳过显示成 `[OK]`**。要真跑就单独在 PowerShell/cmd 下 `node tools/e2e.mjs`。
+> **本机的一个坑**：这台机器上的 `bash` 是 **WSL 的 bash**，里面的 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge/Chrome，所以 `bash verify.sh` 里的 E2E 一步**必然跳过**（反向也不通：从 WSL 调 `node.exe` 会报 `Exec format error`）。因此 `verify.sh` 现在把跳过单独印成 `[SKIP] e2e` 并附上原因和「请在 Windows 侧执行」的指令，**不再让跳过显示成 `[OK]`**。要真跑就单独在 PowerShell/cmd 下 `node tools/e2e.mjs`。
+>
+> **E2E 的输出必须始终回显**：`verify.sh` 会把 `e2e.mjs` 的逐条用例结果全部打出来（`[OK]`/`[FAIL]`/`[SKIP]` 之外还有每一行断言），而不是只印一个汇总字样。这一条是有来由的：CI 日志里曾经只有 `===== E2E =====` 紧跟 `[OK] e2e`、**一条用例行都没有**，于是「这步到底跑了哪些断言」在日志里无法查证——汇总字样会被脚本 bug、空跑或写错的条件骗过去，逐条用例不会。
+>
+> **E2E 还带一道「跑够了吗」的闸门**：`e2e.mjs` 统计实际执行的断言条数，结尾断言 `cases >= MIN_CASES`（当前 40，实际 43），并把条数写进成功行的文字里。所以「0 用例通过」「断言被删掉大半仍通过」都会变成红灯。
 
 ## 源码结构与构建
 

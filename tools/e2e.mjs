@@ -87,7 +87,16 @@ if (!choice) {
 }
 
 let fail = 0;
+/*
+ * 用例计数器。存在的理由：E2E 的「通过」必须是「跑了 N 条断言且全过」，
+ * 而不是「退出码 0」。脚本自己写错分支、浏览器没真起来却走了空路径、
+ * 或者断言被删得只剩一条，都会给出退出码 0——只有计数器能拦住这种假绿。
+ * 所以最后额外断言「执行的断言数不少于预期条数」。
+ */
+let cases = 0;
+const MIN_CASES = 40;
 const ok = (label, cond, extra) => {
+  cases++;
   if (cond) console.log("OK   " + label);
   else { console.log("FAIL " + label + (extra ? "  —— " + extra : "")); fail++; }
 };
@@ -314,5 +323,16 @@ try {
   await browser.close();
 }
 
-console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);
+/*
+ * 真正的闸门：必须是「跑够了断言且全过」才算通过。
+ * 位置在断言全部执行之后、退出之前，这样「用例数不足」也会体现在退出码里。
+ * MIN_CASES 是下界而不是精确值，用例数会随功能增长——只涨不跌，
+ * 所以删掉断言会立刻在这里暴露，新增断言则不必同步改这个数。
+ * 断言数写进 label，成功时也能在 CI 日志里看到「真的跑了 N 条」。
+ */
+ok("断言数 " + cases + " >= " + MIN_CASES + "（防止空跑或断言被删还报绿）", cases >= MIN_CASES,
+  "实际只有 " + cases + " 条");
+
+console.log(fail === 0 ? "ALL PASS" : "FAILURES: " + fail);
 process.exit(fail === 0 ? 0 : 1);
+
