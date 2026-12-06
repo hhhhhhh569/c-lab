@@ -234,3 +234,49 @@ export function quizStateForTopic(topicId) {
   // 结果带出一整章的题，而不是这一个知识点的那几道（链接就白做了）
   return { panel: "quiz", topic: topicId, mode: "topic" };
 }
+
+/*
+ * ---------- 状态工厂 ----------
+ *
+ * **全站所有「跳转」都必须用这里的函数产出状态，再交给 router.go。**
+ * 不允许任何面板自己拼 hash 或直接调 switchTab——那会立刻出现第二条路径，
+ * 于是「地址栏有没有跟上」取决于你走的是哪条路，久了一定对不齐。
+ *
+ * 这几个工厂存在的原因还有一个：状态字段名必须与 core/hash.js 的 schema 一致。
+ * 散在各处手写对象字面量时，把 topic 拼成 topicId、step 拼成字符串这类错误
+ * 不会抛异常，只会让链接「写进 hash 但 router 解析不出来」——假成功。
+ * 收拢到一处才有唯一的地方做校验（见 test-core 的 stateRoundTrip 断言）。
+ */
+
+/** 只切页签（没有额外状态）。 */
+export function tabState(panel) {
+  if (!panel) return null;
+  return { panel: panel };
+}
+
+/** KMP 页 + 预置模式串。 */
+export function kmpState(seq) {
+  if (!seq) return null;
+  return { panel: "kmp", kmp: seq };
+}
+
+/** 自测页 + 重做一组显式 id 的题（推荐卡的「重做这 N 道」）。 */
+export function retryState(ids) {
+  if (!ids || ids.length === 0) return null;
+  return { panel: "quiz", retry: ids.join(",") };
+}
+
+/** 自测页 + 指定抽题模式（下拉框里那几个模式，深链与「用户手动改了」都用它）。 */
+export function quizModeState(mode) {
+  if (!mode) return null;
+  return { panel: "quiz", mode: mode };
+}
+
+/** 搜索结果命中的目标：页签（代码类结果额外带代码段序号）。 */
+export function searchHitState(panel, codeIdx) {
+  if (!panel) return null;
+  const s = { panel: panel };
+  if (panel === "codes" && typeof codeIdx === "number" && codeIdx >= 0) s.code = codeIdx;
+  return s;
+}
+

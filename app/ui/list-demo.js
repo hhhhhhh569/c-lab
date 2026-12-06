@@ -11,7 +11,7 @@ import {
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
   hasCycleOp, mergeOp, removeNthOp
 } from "../core/list.js";
-import { resolveStep, topicForAnim, OPS, MARKS } from "../core/link.js";
+import { resolveStep, topicForAnim, quizStateForTopic, OPS, MARKS } from "../core/link.js";
 
 /*
  * 自动播放按钮的两种状态。
@@ -282,7 +282,7 @@ export function initListDemo(hooks) {
       return;
     }
     const hit = topicForAnim(curOp, at, basic.steps);
-    if (!hit || !hk.gotoQuizTopic) {
+    if (!hit || !hk.navigate) {
       linkBar.style.display = "none";
       return;
     }
@@ -290,7 +290,14 @@ export function initListDemo(hooks) {
     const b = el("button", "btn ghost link-btn", hit.label + " →");
     b.type = "button";
     b.title = "跳到自测页，只抽「" + hit.topic + "」这个知识点的题";
-    b.addEventListener("click", () => hk.gotoQuizTopic(hit.topic));
+    /*
+     * 走 navigate（→ router.go）而不是自己切页签：切完页签才组题的话，
+     * 地址栏还停在链表页，这条「练一道」的链接复制出去打开就不是这个状态。
+     */
+    b.addEventListener("click", () => {
+      const st = quizStateForTopic(hit.topic);
+      if (st) hk.navigate(st);
+    });
     linkBar.appendChild(b);
     linkBar.appendChild(el("span", "link-note", "看动画之后马上做一道，比只看更记得住。"));
   }

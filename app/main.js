@@ -3,6 +3,12 @@
  *
  * 数据流向很单一——所有算法逻辑在 core/ 下（纯函数，可单测），
  * 所有 DOM 操作在 ui/ 下，这个文件只负责接线。
+ *
+ * **跳转只有一条路径**：任何「去某个状态」都调 router.go(state)，
+ * 状态由 core/link.js 的工厂函数产出（字段名对着 core/hash.js 的 schema）。
+ * 页签栏、推荐卡、搜索结果、动画页的练习题按钮全部走它，谁都不许自己
+ * hide/show 面板或直接改 location.hash——那会立刻出现第二条路径，
+ * 于是「地址栏有没有跟上」就取决于你走的是哪条路。
  */
 import bank from "./data/bank.js";
 import { createProgress } from "./core/progress.js";
@@ -10,7 +16,6 @@ import { PITFALLS } from "./data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "./data/reference.js";
 import { CODE_FILES } from "./data/code.js";
 import { TRAPS } from "./data/traps.js";
-import { animStateForTopic, quizStateForTopic } from "./core/link.js";
 
 import { initTabs, initPitfalls, initReference } from "./ui/panels.js";
 import { initQuiz } from "./ui/quiz.js";
@@ -24,45 +29,32 @@ import { initTreePanel } from "./ui/tree-panel.js";
 import { initDebugPanel } from "./ui/debug-panel.js";
 import { initRouter } from "./ui/router.js";
 
-/* ---------- 静态面板 ---------- */
-const switchTab = initTabs();
-
 /*
- * 联动要双向，但两个面板的实例不能互相 import（会成环）。
- * 做法：先声明「转发函数」，实例建好后再把真实实现填进去。
- * 这样 quiz 可以调用 gotoAnim、list-demo 可以调用 gotoQuizTopic，
- * 而两侧都只依赖自己那份 hooks。
+ * router 要等所有面板建好才能 start()（它会立刻应用 hash 里的状态），
+ * 但面板构造时又需要「跳转能力」。用一个转发函数打破这个先有鸡还是先有蛋：
+ * 声明时 router 还是 null，实际调用发生在用户点击时，那时它已经建好了。
  */
 let router = null;
-
-function gotoAnim(topic) {
-  const a = animStateForTopic(topic);
-  if (!a || !router) return null;
-  // 走 router 而不是直接 switchTab + list.play：
-  // 这样地址栏会同步，用户能把「删除头结点那一步」的链接分享出去
-  return router.go(a.state);
+function navigate(state) {
+  if (!router) return null;
+  return router.go(state);
 }
 
-function gotoQuizTopic(topic) {
-  const s = quizStateForTopic(topic);
-  if (!s || !router) return null;
-  return router.go(s);
-}
-
-/*
- * 链表演示每走一步都要把「当前在第几步」写回地址栏。
- * router 还没建（下面才创建），所以这里同样先用转发函数——
- * 直接传 router.sync 会拿到 undefined，表现为「按下一步地址栏不动」，
- * 页面上完全看不出错，只有把 URL 复制出去才发现链接没带上步骤。
- */
 function syncHash(state) {
   if (!router) return null;
   return router.sync(state);
 }
 
+/* ---------- 静态面板 ---------- */
+/*
+ * 页签栏的点击接到 navigate：点页签 = 跳到那个面板状态 = 写 hash。
+ * 于是「点页签」与「点推荐卡的去看看」走的是同一条路，刷新结果一致。
+ */
+const tabs = initTabs((panel) => navigate({ panel: panel }));
+
 initPitfalls();
 initReference();
-const listDemo = initListDemo({ gotoQuizTopic, sync: syncHash });
+const listDemo = initListDemo({ navigate, sync: syncHash });
 const kmp = initKmp();
 const codePanel = initCodePanel(CODE_FILES);
 const traps = initTraps();
@@ -72,18 +64,21 @@ const treePanel = initTreePanel();
 /* ---------- 进度 + 自测 ---------- */
 const progress = createProgress(bank, window.localStorage);
 
+/*
+ * 搜索结果点开也走 navigate（第二个参数）：目标面板与代码段序号
+ * 一起进 state，由 router 统一落地。早先这里传的是 switchTab + showCode
+ * 两个回调，那条路径不写 hash，刷新就丢——这正是要消灭的第二条路径。
+ *
+ * 索引失效由 quiz 的 onAnswered 负责调 search.invalidate()，不需要第三个参数。
+ */
 const search = initSearch(
   () => ({ bank, pitfalls: PITFALLS, codeFiles: CODE_FILES, book: BOOK, dsChapters: DS_CHAPTERS, traps: TRAPS }),
-  switchTab,
-  (i) => codePanel.showCode(i)
+  navigate
 );
 
 const quiz = initQuiz(bank, progress, () => search.invalidate(), {
-  switchTab,
-  // 推荐卡片点「手算这组模式串」时，把 KMP 页签的输入框也一并换掉
-  kmpLoad: (s) => { kmp.load(s); kmp.runCompare(); },
-  // 答错后点「看这一步的动画」→ 链表演示页的对应步骤
-  gotoAnim
+  navigate,
+  syncHash
 });
 const dbg = initDebugPanel(bank);
 
@@ -93,16 +88,21 @@ const dbg = initDebugPanel(bank);
  * 所以必须等 quiz / listDemo 都已初始化完才能调用。
  */
 router = initRouter({
-  switchTab,
+  tabs: { show: tabs.show },
   quiz: {
     filterTopic: (t) => quiz.filterTopic(t),
     startQuiz: () => quiz.startQuiz(),
+    startDue: () => quiz.startDue(),
+    startRetry: (ids) => quiz.startRetry(ids),
+    setMode: (m) => quiz.setMode(m),
     focusQuestion: (qid) => quiz.focusQuestion(qid)
   },
   list: {
     // 路由要求「进入某状态」时，把 op/mark/step 交给播放器
     play: (op, target) => listDemo.play(op, target)
-  }
+  },
+  kmp: { load: (s) => { kmp.load(s); kmp.runCompare(); } },
+  code: { show: (i) => codePanel.showCode(i) }
 });
 
 quiz.fillChapters();
@@ -115,4 +115,7 @@ router.listen();
 router.start();
 
 /* 供 E2E 与调试用：把这些实例挂出去，测试可以直接驱动它们 */
-window.__clab = { quiz, kmp, codePanel, traps, sortPanel, treePanel, dbg, search, progress, listDemo, router };
+window.__clab = {
+  quiz, kmp, codePanel, traps, sortPanel, treePanel, dbg, search, progress,
+  listDemo, router, tabs
+};

@@ -1,5 +1,5 @@
 /*
- * hash 路由：把 URL 里的状态应用到页面上。
+ * hash 路由：把 URL 里的状态应用到页面上；**全站唯一写 hash 的地方**。
  *
  * 分工与 ui/ 下其他模块一致——这里只做「读 hash → 调各面板的能力」，
  * 具体怎么跳由面板自己实现（都通过注入的 hooks）。
@@ -8,14 +8,22 @@
  *   1) 「进入某个状态」与「地址栏同步」要分开做。分享链接进来时要恢复状态，
  *      用户点按钮时也要恢复状态，两者走同一条 applyState，不会各写一份而行为不同。
  *   2) 互斥清理集中在 core/hash.js 的 mergeState 里，不用每个调用点各记一遍。
+ *   3) 只有一条路径，「有没有同步地址栏」才是结构性保证的事实，而不是
+ *      每个调用点自觉性的总和——后者迟早会漏一处。
+ *
+ * 所有跳转入口（页签点击、推荐卡、搜索结果、动画页的练习题按钮）都调 go()；
+ * 页面自己已经改好 UI、只需要写地址栏的场合调 sync()。
  */
 import { parseHash, buildHash, mergeState, sameState } from "../core/hash.js";
 
 /**
  * @param {object} hooks 各面板的「进入某状态」能力
- *   switchTab(panel)                —— 切页签
- *   quiz: { filterTopic(topic), startQuiz(), focusQuestion(qid) }
- *   list: { play(op, {mark, step}) } —— 到链表演示页并预置操作与步骤
+ *   tabs: { show(panel) }                —— 只显示页签（纯 UI，不碰 URL）
+ *   quiz: { filterTopic(topic), startQuiz(), startDue(), startRetry(ids),
+ *           setMode(mode), focusQuestion(qid) }
+ *   list: { play(op, {mark, step}) }     —— 到链表演示页并预置操作与步骤
+ *   kmp:  { load(seq) }                  —— 预置模式串
+ *   code: { show(idx) }                  —— 选中某个代码段
  * @param {object} [win] 缺省用 window；测试可传桩
  *
  * @returns {{start:Function, listen:Function, go:Function, sync:Function,
@@ -50,21 +58,40 @@ export function initRouter(hooks, win) {
   function applyState(state) {
     const s = state || {};
     applyCount += 1;
-    if (s.panel && hk.switchTab) hk.switchTab(s.panel);
+
+    // 先切页签：下面各面板的「进入状态」都要求自己已经可见，
+    // 否则滚动定位、画布尺寸计算会拿到隐藏元素上的 0 值。
+    if (s.panel && hk.tabs && hk.tabs.show) hk.tabs.show(s.panel);
 
     if (s.panel === "quiz" && hk.quiz) {
       /*
-       * 顺序要紧：先按知识点组好题，再定位到具体某道题。
-       * 反过来的话 focusQuestion 找的题还没进 quizSet，滚动会落空。
+       * 顺序要紧：先把「这一组题是哪些」定下来（按知识点 / 重做 / 指定模式），
+       * 再定位到具体某道题。反过来的话 focusQuestion 找的题还没进 quizSet，滚动会落空。
+       *
+       * 这几种形态互斥（mergeState 保证过），所以用一条优先链而不是并列 if。
        */
-      if (s.topic && hk.quiz.filterTopic) hk.quiz.filterTopic(s.topic);
-      else if (hk.quiz.startQuiz) hk.quiz.startQuiz();
+      if (s.retry && hk.quiz.startRetry) {
+        hk.quiz.startRetry(s.retry.split(",").filter(Boolean));
+      } else if (s.topic && hk.quiz.filterTopic) {
+        hk.quiz.filterTopic(s.topic);
+      } else if (s.mode && hk.quiz.setMode) {
+        hk.quiz.setMode(s.mode);
+      } else if (hk.quiz.startQuiz) {
+        hk.quiz.startQuiz();
+      }
       if (s.q && hk.quiz.focusQuestion) hk.quiz.focusQuestion(s.q);
     }
 
     if (s.panel === "list" && hk.list && s.op) {
       hk.list.play(s.op, { mark: s.mark, step: s.step });
     }
+
+    // kmp 与 codes 的形态都只有「一个值」，不必先清后设
+    if (s.panel === "kmp" && s.kmp && hk.kmp && hk.kmp.load) hk.kmp.load(s.kmp);
+    if (s.panel === "codes" && typeof s.code === "number" && hk.code && hk.code.show) {
+      hk.code.show(s.code);
+    }
+
     return s;
   }
 
@@ -118,7 +145,8 @@ export function initRouter(hooks, win) {
    */
   function start() {
     const s = current();
-    if (s.panel || s.op || s.topic || s.q) {
+    if (s.panel || s.op || s.topic || s.q || s.retry || s.mode || s.kmp ||
+        typeof s.code === "number") {
       appliedHash = buildHash(s);
       applyState(s);
     }

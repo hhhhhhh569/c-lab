@@ -1,13 +1,16 @@
 /*
- * URL hash 状态：把「在哪个页签、看哪一步、练哪个知识点」编码进 hash。
+ * URL hash 状态：把「在哪个页签、看哪一步、练哪个知识点、手算哪个串」编码进 hash。
  *
  * 纯函数：不读 window.location、不碰 DOM。调用方把 hash 字符串传进来，
  * 这样「解析出来的状态对不对」可以用几行断言测，不用起浏览器。
  *
  * 格式（刻意做成人类可读，方便手改和分享）：
  *   #panel=list&op=del&mark=dangling&step=2
- *   #panel=quiz&topic=t32&mode=chapter
+ *   #panel=quiz&topic=t32&mode=topic
  *   #panel=quiz&q=q28
+ *   #panel=quiz&retry=q24,q25,q26
+ *   #panel=kmp&kmp=ababa
+ *   #panel=codes&code=2
  *
  * 为什么要 mark 而不是只记 step 序号：
  *   步骤序号会随动画实现变化（加一步讲解、删一步过渡就整体错位），
@@ -22,6 +25,24 @@ export const PANELS = [
   "pitfalls", "quiz", "list", "codes", "book", "ds",
   "kmp", "traps", "sort", "tree", "debug"
 ];
+
+/**
+ * 状态的全部合法键。
+ *
+ * 单独导出是为了让「写 hash 的那一边」能对着它做校验：
+ * 推荐卡/搜索等入口必须先产出只含这些键的对象，再交给 router。
+ * 否则会出现「写进 hash 但 router 解析不出来」的假成功——
+ * 地址栏变了、页面没动，而两边都不报错。
+ */
+export const STATE_KEYS = [
+  "panel", "op", "mark", "step", "topic", "q", "mode", "retry", "code", "kmp"
+];
+
+/** 空状态（每个键都在，值为 null）。用它而不是字面量，避免两处漂移。 */
+export const EMPTY_STATE = {
+  panel: null, op: null, mark: null, step: null,
+  topic: null, q: null, mode: null, retry: null, code: null, kmp: null
+};
 
 /** 把值转成 URL 里安全的字符串：编码 + 去掉会让格式歧义的分隔符。 */
 function enc(v) {
@@ -43,19 +64,17 @@ function dec(v) {
  * 解析 hash 成状态对象。
  * @param {string} hash 可带可不带开头的 '#'，也可传完整 URL（只取 ? 之前的部分并无必要——
  *   这里只看 # 后面那段，所以传 location.hash 或 location.href 都行）
- * @returns {{panel:string|null, op:string|null, mark:string|null, step:number|null,
- *            topic:string|null, q:string|null, mode:string|null}}
+ * @returns {object} 与 EMPTY_STATE 同构
  */
 export function parseHash(hash) {
-  const empty = { panel: null, op: null, mark: null, step: null, topic: null, q: null, mode: null };
-  if (!hash || typeof hash !== "string") return empty;
+  if (!hash || typeof hash !== "string") return { ...EMPTY_STATE };
 
   // 只取第一个 # 之后的内容；整体或片段里出现多个 # 时，后面的忽略
   const i = hash.indexOf("#");
   const body = (i >= 0 ? hash.slice(i + 1) : hash).split("#")[0];
-  if (!body) return empty;
+  if (!body) return { ...EMPTY_STATE };
 
-  const out = { ...empty };
+  const out = { ...EMPTY_STATE };
   body.split("&").forEach((kv) => {
     if (!kv) return;
     const eq = kv.indexOf("=");
@@ -79,6 +98,14 @@ export function parseHash(hash) {
       out.q = v;
     } else if (k === "mode") {
       out.mode = v;
+    } else if (k === "retry") {
+      out.retry = v;
+    } else if (k === "code") {
+      const n = parseInt(v, 10);
+      // 代码段序号与 step 同理：0 是合法值，负数/非数字丢弃
+      if (!isNaN(n) && n >= 0) out.code = n;
+    } else if (k === "kmp") {
+      out.kmp = v;
     }
   });
   return out;
@@ -104,6 +131,9 @@ export function buildHash(state) {
   add("topic", s.topic);
   add("q", s.q);
   add("mode", s.mode);
+  add("retry", s.retry);
+  if (typeof s.code === "number" && isFinite(s.code) && s.code >= 0) add("code", Math.floor(s.code));
+  add("kmp", s.kmp);
   return parts.join("&");
 }
 
@@ -113,26 +143,74 @@ export function sameState(hashA, hashB) {
 }
 
 /**
+ * 校验一个状态对象能不能**原样**经 buildHash → parseHash 走一圈。
+ *
+ * 为什么需要它：任何「写 hash 的入口」（推荐卡、搜索结果、动画页按钮）
+ * 如果拼出的字段名/类型跟 schema 对不上，结果是**地址栏变了、页面没动**，
+ * 两边都不抛错——假成功，最难查。所以入口产出状态后必须过这道校验。
+ *
+ * 会抓两类问题：
+ *   unknown —— 出现了 schema 里没有的键（拼错字段名，比如 topics 而不是 topic）
+ *   dropped —— 键名对、但值活不过编解码（比如 step 传成了字符串 "2"，
+ *              buildHash 只认 number，于是它被静默丢掉，链接里没有 step）
+ *
+ * @returns {{unknown:string[], dropped:string[], ok:boolean}}
+ */
+export function stateRoundTrip(state) {
+  const s = state || {};
+  const unknown = Object.keys(s).filter(
+    (k) => STATE_KEYS.indexOf(k) === -1 && s[k] !== null && s[k] !== undefined
+  );
+  const back = parseHash("#" + buildHash(s));
+  const dropped = [];
+  STATE_KEYS.forEach((k) => {
+    const v = s[k];
+    if (v === null || v === undefined || v === "") return;
+    if (back[k] !== v) dropped.push(k);
+  });
+  return { unknown: unknown, dropped: dropped, ok: unknown.length === 0 && dropped.length === 0 };
+}
+
+/**
  * 把新状态合并进 old 状态，并保证互斥字段被清掉。
+ *
+ * 字段按「面板归属」分成四组，只有属于当前 panel 的那组能留下：
+ *   list  —— op / mark / step
+ *   quiz  —— topic / q / mode / retry
+ *   kmp   —— kmp（模式串）
+ *   codes —— code（代码段序号）
+ *
  * 例：从「链表某一步」跳到「自测页某知识点」时，旧的 op/mark/step 必须消失，
  * 否则地址栏会留着「quiz 页 + 删除操作的第 2 步」这种自相矛盾的状态。
+ *
+ * quiz 组内部还有一层互斥：retry 是一整组**显式 id**，与
+ * 「按知识点 / 定位某道题 / 指定模式」不是同一种形态。两者同时存在时
+ * router 无法判断该按哪个抽题，所以带 retry 进来就清掉另外三个，
+ * 带另外三个进来就清掉 retry。这一层有断言盯着。
  */
 export function mergeState(oldState, next) {
-  const merged = { ...parseHash(oldState), ...(next || {}) };
-  if (merged.panel === "quiz") {
-    merged.op = null;
-    merged.mark = null;
-    merged.step = null;
-  } else if (merged.panel && merged.panel !== "list") {
-    // 只有链表演示页用得上「操作 + 步骤」；其余面板一律不带
+  const n = next || {};
+  const merged = { ...parseHash(oldState), ...n };
+
+  if (merged.panel !== "list") {
     merged.op = null;
     merged.mark = null;
     merged.step = null;
   }
+  if (merged.panel !== "kmp") merged.kmp = null;
+  if (merged.panel !== "codes") merged.code = null;
+
   if (merged.panel !== "quiz") {
     merged.topic = null;
     merged.q = null;
     merged.mode = null;
+    merged.retry = null;
+  } else if (n.retry) {
+    merged.topic = null;
+    merged.q = null;
+    merged.mode = null;
+  } else if (n.topic || n.q || n.mode) {
+    merged.retry = null;
   }
   return merged;
 }

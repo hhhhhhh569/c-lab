@@ -23,7 +23,7 @@ import {
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
   hasCycleOp, mergeOp, removeNthOp
 } from "../app/core/list.js";
-import { parseHash, buildHash, mergeState, sameState, PANELS } from "../app/core/hash.js";
+import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip } from "../app/core/hash.js";
 import {
   MARKS, MARK_KEYS, markLabel, resolveStep, animForTopic, topicForAnim,
   animStateForTopic, quizStateForTopic, OPS, OP_LABEL
@@ -811,7 +811,12 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
 
 /* ==================== 22. hash 状态编解码 ==================== */
 {
-  const emptyState = { panel: null, op: null, mark: null, step: null, topic: null, q: null, mode: null };
+  /*
+   * 用导出的 EMPTY_STATE 而不是手抄一份字面量：
+   * schema 增字段（retry/code/kmp）时，手抄的副本会让一堆断言集体假红，
+   * 而真正要测的是「解析结果等于 schema 的空值」，不是「等于我抄的那份」。
+   */
+  const emptyState = { ...EMPTY_STATE };
 
   eq("空串解析成空状态", parseHash(""), emptyState);
   eq("null 解析成空状态", parseHash(null), emptyState);
@@ -834,7 +839,7 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   eq("null 编成空字符串", buildHash(null), "");
   eq("buildHash → parseHash 往返一致",
     parseHash("#" + buildHash({ panel: "list", op: "del", mark: "dangling" })),
-    { panel: "list", op: "del", mark: "dangling", step: null, topic: null, q: null, mode: null });
+    { ...EMPTY_STATE, panel: "list", op: "del", mark: "dangling" });
 
   // 键序固定：同一状态永远得到同一字符串，「地址栏是否已同步」靠它判断
   eq("键序与传入顺序无关",
@@ -861,6 +866,65 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   const sameList = mergeState("#panel=list&op=del&mark=dangling", { op: "rev" });
   eq("同一页签内换操作时保留 panel", sameList.panel, "list");
   eq("同一页签内换操作时新 op 生效", sameList.op, "rev");
+
+  /* ---- 新字段（retry/code/kmp）的编解码与互斥 ---- */
+  eq("retry 往返无损",
+    parseHash("#" + buildHash({ panel: "quiz", retry: "q24,q25,q26" })).retry, "q24,q25,q26");
+  eq("retry 里的逗号不会被当成分隔符吃掉",
+    parseHash("#" + buildHash({ panel: "quiz", retry: "a,b" })).retry, "a,b");
+  eq("code 0 保留（第 1 段代码是合法值）",
+    parseHash("#" + buildHash({ panel: "codes", code: 0 })).code, 0);
+  eq("code 负数丢弃", parseHash("#code=-1").code, null);
+  eq("kmp 往返无损", parseHash("#" + buildHash({ panel: "kmp", kmp: "ababa" })).kmp, "ababa");
+
+  const toList2 = mergeState("#panel=kmp&kmp=ababa&code=2&retry=r", { panel: "list", op: "del" });
+  eq("去链表页时清掉 kmp", toList2.kmp, null);
+  eq("去链表页时清掉 code", toList2.code, null);
+  eq("去链表页时清掉 retry", toList2.retry, null);
+
+  const toKmp = mergeState("#panel=list&op=del&mark=dangling", { panel: "kmp", kmp: "ababa" });
+  eq("去 KMP 页时清掉 op/mark/step", [toKmp.op, toKmp.mark, toKmp.step], [null, null, null]);
+  eq("去 KMP 页时保留 kmp", toKmp.kmp, "ababa");
+
+  /*
+   * quiz 组内部互斥：retry（显式一组 id）与 topic/q/mode（按知识点/定位题/指定模式）
+   * 不能同时存在——router 无法判断该按哪个抽题，链接就变成自相矛盾的状态。
+   */
+  const retryWins = mergeState("#panel=quiz&topic=t28&q=q28&mode=topic",
+    { panel: "quiz", retry: "q24,q25" });
+  eq("带 retry 进来时清掉 topic", retryWins.topic, null);
+  eq("带 retry 进来时清掉 q", retryWins.q, null);
+  eq("带 retry 进来时清掉 mode", retryWins.mode, null);
+  eq("retry 自己保留", retryWins.retry, "q24,q25");
+
+  const topicWins = mergeState("#panel=quiz&retry=q24,q25", { panel: "quiz", topic: "t28", mode: "topic" });
+  eq("带 topic 进来时清掉 retry", topicWins.retry, null);
+  eq("topic 自己保留", topicWins.topic, "t28");
+
+  /* ---- stateRoundTrip：入口拼出来的状态必须真能活过编解码 ---- */
+  eq("合法状态通过往返校验", stateRoundTrip({ panel: "quiz", retry: "q24,q25" }).ok, true);
+  eq("合法状态（含 code/kmp）也通过",
+    stateRoundTrip({ panel: "codes", code: 0 }).ok &&
+    stateRoundTrip({ panel: "kmp", kmp: "ababa" }).ok, true);
+
+  // 字段名拼错：unknown 被抓出来（否则就是「写进 hash 但解析不出来」的假成功）
+  const badKey = stateRoundTrip({ panel: "quiz", topicId: "t28" });
+  eq("拼错的字段名被抓出来", badKey.unknown, ["topicId"]);
+  eq("拼错字段名时不算通过", badKey.ok, false);
+
+  // 类型不对导致值被静默丢掉：dropped 被抓出来
+  // （step 传字符串 "2"，buildHash 只认 number，于是链接里根本没有 step）
+  const badType = stateRoundTrip({ panel: "list", op: "del", step: "2" });
+  eq("活不过编解码的字段被抓出来（step 传了字符串）", badType.dropped, ["step"]);
+  eq("值被丢掉时不算通过", badType.ok, false);
+
+  // 空值不算「丢失」：省略是设计的一部分，不能因此报错
+  eq("全空状态通过校验（空值就是省略）", stateRoundTrip({}).ok, true);
+  eq("null 入参也通过", stateRoundTrip(null).ok, true);
+
+  // 键集合与 schema 对齐：schema 里每个键都得真的能被编解码（不能有装饰性字段）
+  ok("schema 的每个键都能往返",
+    STATE_KEYS.every((k) => buildHash({ [k]: null }).indexOf(k + "=") === -1));
 }
 
 /* ==================== 23. 「做题 ↔ 看动画」联动规则 ==================== */

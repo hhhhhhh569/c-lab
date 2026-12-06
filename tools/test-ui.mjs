@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { installDom, makeStorage, tableShape } from "./dom-stub.mjs";
+import { stateRoundTrip } from "../app/core/hash.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bank = JSON.parse(fs.readFileSync(path.join(root, "data", "questions.json"), "utf8"));
@@ -106,9 +107,14 @@ initReference();
 /* ==================== 2. 链表演示（单步 + 虚拟内存 + 三个题型） ==================== */
 {
   const { initListDemo } = await import("../app/ui/list-demo.js");
-  const listHooks = { gotoTopic: [] };
+  /*
+   * 用 navigate（唯一跳转入口）而不是旧的 gotoQuizTopic：
+   * 面板现在只产出 state 交给入口，自己不再切页签——断言要盯着 state 内容，
+   * 而不是「有没有调用某个专用回调」。
+   */
+  const listHooks = { states: [] };
   const listDemo = initListDemo({
-    gotoQuizTopic: (t) => listHooks.gotoTopic.push(t)
+    navigate: (st) => listHooks.states.push(st)
   });
 
   eq("初始为空链表提示", byClass($("nodeRow"), "empty-note").length, 1);
@@ -195,23 +201,24 @@ initReference();
     $("stepNote").innerHTML.indexOf("悬空") !== -1 || $("stepNote").innerHTML.indexOf("dangling") !== -1,
     $("stepNote").innerHTML.slice(0, 60));
 
-  listHooks.gotoTopic.length = 0;
+  listHooks.states.length = 0;
   const linkBtns = () => $("listLinkBar").children.filter((c) => c.tagName === "BUTTON");
   eq("悬空那一步出现一个「练一道相关的题」按钮", linkBtns().length, 1);
   const danglingLabel = linkBtns()[0].textContent;
   ok("按钮文案里带知识点相关字样", danglingLabel.indexOf("练一道") !== -1, danglingLabel);
 
-  // 点了要跳到「free 不置空」那个知识点，而不是别的
+  // 点了要产出「自测页 + free 不置空那个知识点」的状态，而不是别的
   linkBtns()[0].click();
-  eq("点按钮把知识点交给跳转钩子", listHooks.gotoTopic, ["t28"]);
+  eq("点按钮产出的状态指向该知识点", listHooks.states[0],
+    { panel: "quiz", topic: "t28", mode: "topic" });
 
   // 同一个删除动画，停在「改 head」那一步推的题必须不同
   const playedHead = listDemo.play("del", { mark: "head-delete" });
   eq("play(del, head-delete) 停在改 head 那一步", listDemo.at, playedHead.idx);
   eq("改 head 那一步也只有一个按钮", linkBtns().length, 1);
-  listHooks.gotoTopic.length = 0;
+  listHooks.states.length = 0;
   linkBtns()[0].click();
-  eq("改 head 那一步推的是「删除头结点」知识点", listHooks.gotoTopic, ["t32"]);
+  eq("改 head 那一步推的是「删除头结点」知识点", listHooks.states[0].topic, "t32");
 
   // 没给 hooks 时不能崩（测试里 initQuiz 就是不带 hooks 跑的）
   const noHooksDemo = initListDemo();
@@ -549,11 +556,10 @@ initReference();
   const { loadCodeFiles } = await import("./load-code.mjs");
   const CODE_FILES = loadCodeFiles();
 
-  let switchedTo = null;
+  let navState = null;
   const search = initSearch(
     () => ({ bank, pitfalls: PITFALLS, codeFiles: CODE_FILES, book: BOOK, dsChapters: DS_CHAPTERS }),
-    (p) => { switchedTo = p; },
-    (i) => { switchedTo = "codes:" + i; }
+    (st) => { navState = st; }
   );
 
   search.runSearch("指针");
@@ -567,17 +573,23 @@ initReference();
   const hits = byClass($("searchHits"), "hit");
   ok("搜「队列」或「排序」能命中代码/章节", hits.length > 0);
 
-  // 点结果应跳页签
+  // 点结果应产出一个「去某面板」的状态
+  navState = null;
   hits[0].click();
-  ok("点搜索结果会跳转", switchedTo !== null, String(switchedTo));
+  ok("点搜索结果会产出一个状态", navState !== null, JSON.stringify(navState));
+  ok("状态里带目标页签", !!(navState && navState.panel), JSON.stringify(navState));
+  ok("搜索跳转也过往返校验（字段名没拼错）",
+    stateRoundTrip(navState || {}).ok, JSON.stringify(stateRoundTrip(navState || {})));
   eq("点结果后清空搜索框", $("searchInput").value, "");
 
-  // 代码类结果应带上代码段序号
+  // 代码类结果应把代码段序号也带进同一个状态
   search.runSearch("头插");
   const codeHit = byClass($("searchHits"), "hit").find((h) => h.innerHTML.indexOf("代码") !== -1);
   if (codeHit) {
+    navState = null;
     codeHit.click();
-    ok("点代码结果跳到对应代码段", String(switchedTo).startsWith("codes:"), String(switchedTo));
+    eq("点代码结果的状态指向代码面板", navState && navState.panel, "codes");
+    eq("且带上了代码段序号", typeof (navState && navState.code), "number");
   } else {
     ok("搜「头插」能命中代码注释", false);
   }
@@ -836,9 +848,13 @@ initReference();
   };
   const optsOf = (box) => box.all().filter((e) => e.classList.contains("opt"));
 
-  const switched = [];
-  const loaded = [];
-  const hooks = { switchTab: (t) => switched.push(t), kmpLoad: (s) => loaded.push(s) };
+  /*
+   * 收集 navigate 收到的 state。
+   * 断言盯着 state 的内容（panel/tab/kmp…），而不是「某个专用回调被调了几次」——
+   * 后者正是旧的 switchTab/kmpLoad 双回调模式，它让「跳转」有了两条平行实现。
+   */
+  const nav = [];
+  const hooks = { navigate: (st) => nav.push(st) };
 
   $("panel-quiz").classList.remove("hidden");
   const quiz = initQuiz(bank, progress, () => {}, hooks);
@@ -902,20 +918,28 @@ initReference();
     uiIds.join(","), expect.cards.map((c) => c.count).join(","));
 
   /* ---- 动作：跳页签 ---- */
+  /*
+   * 断言的口径变了：不再是「switchTab 被调用过」，而是
+   * 「navigate 收到一个合法的、能过 schema 校验的 state」。
+   * 后者才同时保证了「接上了 router」和「hash 协议没拼错」——
+   * 只断言前者时，一个拼错字段名的 state 照样能让断言通过。
+   */
   let tabBtn = null;
   cards[0].all().filter((e) => e.tagName === "BUTTON").forEach((b) => {
     if (b.textContent.indexOf("去「") === 0) tabBtn = b;
   });
   if (tabBtn) {
+    nav.length = 0;
     tabBtn.click();
-    ok("点「去看看」会切页签", switched.length === 1, switched.join(","));
-    ok("切到的页签与卡片 tab 一致", switched[0] === expect.cards[0].tab,
-      switched[0] + "/" + expect.cards[0].tab);
+    eq("点「去看看」产出一个状态", nav.length, 1);
+    eq("状态的目标页签与卡片 tab 一致", nav[0] && nav[0].panel, expect.cards[0].tab);
+    ok("产出的状态能过 hash 往返校验（不是拼错字段的假成功）",
+      stateRoundTrip(nav[0] || {}).ok, JSON.stringify(stateRoundTrip(nav[0] || {})));
   } else {
     ok("每张卡都有「去…看看」按钮", false);
   }
 
-  /* ---- 动作：KMP 卡片除了跳页签还要载入模式串 ---- */
+  /* ---- 动作：KMP 卡片要同时带上模式串 ---- */
   const kmpCard = cards.find((c) => c.all().some((e) => e.className === "reco-title" &&
     e.innerHTML.indexOf("串匹配") !== -1));
   if (kmpCard) {
@@ -924,9 +948,11 @@ initReference();
       if (b.textContent.indexOf("手算") === 0) kbtn = b;
     });
     if (kbtn) {
+      nav.length = 0;
       kbtn.click();
-      eq("KMP 卡片把模式串交给 KMP 面板", loaded[loaded.length - 1], "ababa");
-      eq("KMP 卡片同时切到 KMP 页", switched[switched.length - 1], "kmp");
+      eq("KMP 卡片产出的状态指向 KMP 页", nav[0] && nav[0].panel, "kmp");
+      eq("且带上了模式串", nav[0] && nav[0].kmp, "ababa");
+      ok("KMP 状态也能过往返校验", stateRoundTrip(nav[0] || {}).ok);
     } else {
       ok("KMP 卡片有手算按钮", false);
     }
@@ -940,7 +966,17 @@ initReference();
     if (b.textContent.indexOf("重做这") === 0) retryBtn = b;
   });
   if (retryBtn) {
+    nav.length = 0;
     retryBtn.click();
+    eq("重做也走 navigate（不再是只在本地组题的旁路）", nav.length, 1);
+    eq("重做状态里的 id 就是卡片那几道",
+      (nav[0] && nav[0].retry) || "", expect.cards[0].ids.join(","));
+
+    /*
+     * 这里不注入 router，所以本页不会真换题；
+     * 手动按状态组一次，验证「重做状态 → 题目」这一跳两头对得上。
+     */
+    quiz.startRetry(expect.cards[0].ids);
     const boxes3 = byClass($("quizList"), "qbox");
     const gotIds = boxes3.map((b) => {
       const q = bank.questions.find((x) => boxFor(b, x));
@@ -987,9 +1023,14 @@ initReference();
   if (noHookCard) {
     const tb = noHookCard.all().filter((e) => e.tagName === "BUTTON")
       .find((b) => b.textContent.indexOf("去「") === 0);
+    // 逐个调用而不是只标记「点了」——真的走到这里不抛异常才算通过
     if (tb) { tb.click(); clicked = true; }
   }
-  ok("没传钩子时点跳转不抛异常", clicked || true);
+  /*
+   * 断言「确实点到了按钮」：早先写成 `clicked || true` 是恒真式，
+   * 没找到按钮也照样绿，等于没测。所以这里改为出现卡片就必须点到。
+   */
+  ok("有卡片时必然点到了跳转按钮", !noHookCard || clicked);
 }
 
 /* ==================== 13. 今日复习（间隔重复 UI） ==================== */
@@ -1108,7 +1149,7 @@ initReference();
 
   const sent = [];
   const quiz = initQuiz(bank, progress, () => {}, {
-    gotoAnim: (t) => sent.push(t)
+    navigate: (st) => sent.push(st)
   });
 
   const boxesOf = () => byClass($("quizList"), "qbox");
@@ -1158,7 +1199,14 @@ initReference();
   ok("答错后动画按钮出现", bar.classList.contains("show"));
   sent.length = 0;
   animBtnOf(box).click();
-  eq("点动画按钮把知识点交给跳转钩子", sent, ["t28"]);
+  /*
+   * 断言整个目标状态，不只是「知识点对不对」：
+   * 这个按钮要一步到位地把「链表页 + 删除操作 + 悬空那一步」都告诉 router，
+   * 只传知识点的话，落点就由下游各自实现——那正是两条路径的起点。
+   */
+  eq("点动画按钮产出的状态是「链表页 + del + dangling」", sent[0],
+    { panel: "list", op: "del", mark: "dangling", step: null });
+  ok("动画深链也过往返校验", stateRoundTrip(sent[0] || {}).ok, JSON.stringify(stateRoundTrip(sent[0] || {})));
 
   /* ---- 答对时不出现（不需要补这一步） ---- */
   /*

@@ -295,6 +295,25 @@ try {
     await page.locator("#panel-list:not(.hidden)").count() === 1,
     "可见面板数 " + await page.locator("#panel-list:not(.hidden)").count());
 
+  /* ---------- 12. 推荐卡的跳转必须真的走 router（hash 一致 + 刷新复原） ---------- */
+  /*
+   * 这两条是冲着「两套跳转路径」这个结构问题来的。
+   *
+   * 如果推荐卡还走旧的 switchTab/kmpLoad（只改 UI、不写 hash），
+   * 那么点击后 hash 不变（第一条红），刷新后回到默认状态（第二条红）。
+   * 所以它们同时锁住了两件事：
+   *   ① 接上了 router —— hash 必须等于该卡片对应的状态；
+   *   ② hash 协议没拼错 —— 刷新后必须复原。这一条专门拆穿「写了 hash 但
+   *      router 解析不出来」的假成功：那种情况下 hash 看着对，
+   *      页面却是默认状态，不刷新就看不出问题。
+   */
+  eq("点「去看看」后 hash 就是该卡片的状态", page.url().split("#")[1], "panel=list");
+  await page.reload();
+  await page.waitForTimeout(150);
+  ok("刷新后仍停在链表演示页（状态真的复原了）",
+    await page.locator("#panel-list:not(.hidden)").count() === 1,
+    "可见面板数 " + await page.locator("#panel-list:not(.hidden)").count());
+
   // KMP 卡：跳页签并把手算串填进输入框
   await page.evaluate(() => {
     window.localStorage.setItem("clab.v1", JSON.stringify({
@@ -314,6 +333,14 @@ try {
     "可见面板数 " + await page.locator("#panel-kmp:not(.hidden)").count());
   eq("KMP 输入框被填上了推荐串", await page.locator("#kmpInput").inputValue(), "ababa");
   ok("KMP 表已按推荐串重算", await page.locator("#kmpTable tbody tr").count() > 0);
+
+  // 同一条链的第二半：KMP 卡片也要 hash 一致 + 刷新复原（模式串得活下来）
+  eq("点「手算」后 hash 带着 KMP 页与模式串", page.url().split("#")[1], "panel=kmp&kmp=ababa");
+  await page.reload();
+  await page.waitForTimeout(150);
+  ok("刷新后仍在 KMP 页", await page.locator("#panel-kmp:not(.hidden)").count() === 1);
+  eq("刷新后模式串还在输入框里（hash 里的 kmp 被 router 认了）",
+    await page.locator("#kmpInput").inputValue(), "ababa");
 
   /* ---------- 11. 今日复习（间隔重复在真实浏览器里的完整链路） ---------- */
   /*

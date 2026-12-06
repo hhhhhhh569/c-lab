@@ -4,16 +4,22 @@ import { esc } from "../core/html.js";
 import { pickQuestions, chaptersWithQuestions } from "../core/quiz.js";
 import { sortByBankOrder } from "../core/progress.js";
 import { recommend } from "../core/recommend.js";
-import { animForTopic } from "../core/link.js";
+import {
+  animForTopic, animStateForTopic, quizStateForTopic,
+  retryState, kmpState, quizModeState, tabState
+} from "../core/link.js";
 
 /**
  * @param {object} bank            题库
  * @param {object} progress        core/progress.js 的实例
  * @param {Function} onAnswered    答完一题后的回调（刷新搜索索引等）
- * @param {{switchTab?:Function, kmpLoad?:Function, gotoAnim?:Function, syncHash?:Function}} [hooks]
- *   推荐卡片的动作要跳页签 / 载入 KMP 模式串，这两个能力不属于自测面板，
- *   所以从外部注入。缺省时按钮仍然渲染，但点了不会有反应（测试里就是这样跑）。
- *   gotoAnim(topic) 是「看这一步的动画」的去处（跳链表演示页 + 预置步骤）。
+ * @param {{navigate?:Function, syncHash?:Function}} [hooks]
+ *   navigate(state) 是**唯一**的跳转入口：推荐卡片的动作、解析里的动画按钮
+ *   都先算出目标 state（用 core/link.js 的工厂），再交给它。
+ *   早先这里是 switchTab / kmpLoad / gotoAnim 三个各管一段的回调，
+ *   于是「点推荐卡」成为一条不写 hash 的旁路——刷新后状态全丢，
+ *   而页面上看不出来。现在只留一个入口，hash 与 UI 不可能再对不齐。
+ *   缺省时按钮仍然渲染，但点了不会有反应（测试里就是这样跑）。
  *   syncHash(state) 把当前所在状态写回地址栏。
  */
 export function initQuiz(bank, progress, onAnswered, hooks) {
@@ -165,6 +171,52 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
   }
 
   /**
+   * 当前「抽题形态」的 hash 状态。
+   *
+   * 与真正抽题用同一套判断（retrySet > topicFilter > 模式），
+   * 这样地址栏描述的一定是页面上正在发生的事，不会两处各写一份而漂移。
+   */
+  function formState() {
+    if (retrySet) return retryState(quizSet.map((q) => q.id));
+    if (topicFilter) return quizStateForTopic(topicFilter);
+    return quizModeState(currentMode());
+  }
+
+  /**
+   * 用户**自己**改了抽题形态（动下拉框、点今日复习、点开始）时，把新形态写回地址栏。
+   *
+   * 为什么这些要同步、而 router 调进来的那些不要：router.go 已经写过一遍了，
+   * 再写是多余；而用户手动改的时候没有任何人会写——不同步的话，
+   * 地址栏还停在旧状态，刷新后看到的和刚才屏幕上的不一样，分享出去更是另一个页面。
+   */
+  function syncForm() {
+    if (!hk.syncHash) return;
+    const st = formState();
+    if (st) hk.syncHash(st);
+  }
+
+  /**
+   * 由 hash 深链调用：把抽题模式设成指定值再组题。
+   *
+   * 与直接写 modeSelect.value 的区别：下拉框里没有 "topic" 这个 option
+   * （那是给链接用的，不是让用户选的），在浏览器里 `select.value = "topic"`
+   * 会被当成不存在的选项而变成空串，于是抽题逻辑读到 "" 什么都不对。
+   * 所以模式走 modeOverride，下拉框只表示「用户手动选的那个」。
+   */
+  function setMode(mode) {
+    if (!mode) return;
+    retrySet = false;
+    topicFilter = null;
+    modeOverride = mode;
+    // 下拉框里真有这个 option 时也同步上，否则界面与状态看起来会不一致
+    // （桩里的 select 不做选项校验，所以「有没有这个选项」只能按 value 判断）
+    if (modeSelect.children.some && modeSelect.children.some((o) => o.value === mode)) {
+      modeSelect.value = mode;
+    }
+    runQuiz();
+  }
+
+  /**
    * 由动画页「练一道相关的题」或 hash 深链调用：只抽某个知识点的题。
    * @param {string} topic topic id
    */
@@ -310,14 +362,19 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
 
   /** 推荐卡片上的动作：跳页签 / 载入 KMP 串 / 重做指定题。 */
   function runAction(a) {
-    if (a.kind === "tab") {
-      if (hk.switchTab) hk.switchTab(a.tab);
-    } else if (a.kind === "kmp") {
-      if (hk.switchTab) hk.switchTab("kmp");
-      if (hk.kmpLoad) hk.kmpLoad(a.preset);
-    } else if (a.kind === "retry") {
-      startRetry(a.ids);
-    }
+    /*
+     * 三种动作都换算成**同一个 state 形态**再交给 navigate。
+     * 特别注意重做：「只在本页重新组题」是不够的——那样地址栏还停在前一个状态，
+     * 刷新就回到推荐前的样子。走 retryState 后，链接能复现「重做这几道」。
+     */
+    let st = null;
+    if (a.kind === "tab") st = tabState(a.tab);
+    else if (a.kind === "kmp") st = kmpState(a.preset);
+    else if (a.kind === "retry") st = retryState(a.ids);
+
+    if (st && hk.navigate) hk.navigate(st);
+    // 没有 navigate（测试里不注入钩子）时，重做至少要能在本页生效，不能点了没反应
+    else if (a.kind === "retry") startRetry(a.ids);
   }
 
   function renderQuiz() {
@@ -373,11 +430,19 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
        */
       const anim = animForTopic(item.topic);
       const animBar = el("div", "anim-link");
-      if (anim && hk.gotoAnim) {
+      if (anim && hk.navigate) {
         const ab = el("button", "btn ghost link-btn", anim.label + " →");
         ab.type = "button";
         ab.title = "跳到链表演示页并停在对应那一步";
-        ab.addEventListener("click", () => hk.gotoAnim(item.topic));
+        ab.addEventListener("click", () => {
+          /*
+           * 用 animStateForTopic 把「知识点 → 操作 + 语义落点」整条链走完，
+           * 而不是只传 topic 让下游再算一遍：下游各自实现时，
+           * 这条链的每一段都可能被简化成「先跳页签再说」。
+           */
+          const a2 = animStateForTopic(item.topic);
+          if (a2) hk.navigate(a2.state);
+        });
         animBar.appendChild(ab);
         animBar.appendChild(el("span", "link-note",
           "做错了说明这一步没真懂，看动画比再看一遍文字管用。"));
@@ -454,10 +519,14 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
   }
 
   /* ---------- 交互挂钩 ---------- */
-  $("qStart").addEventListener("click", startQuiz);
+  /*
+   * 以下四个都是「用户自己发起的抽题形态改变」，改完要把新形态写回地址栏
+   * （syncForm）。router 调进来的那几路不写——router.go 已经写过一遍了。
+   */
+  $("qStart").addEventListener("click", () => { startQuiz(); syncForm(); });
 
   // 「今日复习」快捷入口：点了直接组一组到期题
-  if ($("qDue")) $("qDue").addEventListener("click", startDue);
+  if ($("qDue")) $("qDue").addEventListener("click", () => { startDue(); syncForm(); });
 
   $("qReset").addEventListener("click", () => {
     // 重做本组：只清本组状态，不动错题本
@@ -475,6 +544,8 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
     topicFilter = null;
     renderMeta();
     startQuiz();
+    // 用户手动改模式后，地址栏应变成「quiz + 该模式」，而不是留着旧 topic
+    syncForm();
   });
 
   $("mReset").addEventListener("click", () => {
@@ -566,6 +637,8 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
     startQuiz,
     startRetry,
     startDue,
+    /** 外部入口：按 hash 里的 mode 设抽题模式（深链用）。 */
+    setMode,
     /** 外部入口：按知识点练（动画页的「练一道相关的题」与 hash 深链）。 */
     filterTopic,
     /** 外部入口：把某道题滚进视野（hash 里带 q= 时用）。 */

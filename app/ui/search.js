@@ -2,14 +2,17 @@
 import { $, el } from "./dom.js";
 import { escapeHtml, highlight } from "../core/html.js";
 import { buildSearchIndex, searchIndex, snippetAt } from "../core/search.js";
+import { searchHitState } from "../core/link.js";
 
 /**
  * @param {object} data      见 core/search.js 的 buildSearchIndex
- * @param {Function} switchTab 跳页签
- * @param {Function} showCode  跳到某个代码段
+ * @param {Function} navigate 唯一的跳转入口：navigate(state)。
+ *   **不要**在这里收 switchTab / showCode 这类各自为政的回调：
+ *   那会让「搜索跳转」成为第二条不写 hash 的路径，刷新后状态就丢了。
+ *   目标面板与代码段序号都编码进同一个 state 对象，由 router 统一落地。
  * @param {Function} [getBank] 题库可能后到，命中时用它决定是否需要重建索引
  */
-export function initSearch(data, switchTab, showCode, getBank) {
+export function initSearch(data, navigate, getBank) {
   const input = $("searchInput");
   const clear = $("searchClear");
   const hitsBox = $("searchHits");
@@ -54,10 +57,9 @@ export function initSearch(data, switchTab, showCode, getBank) {
         ' <span class="where">' + escapeHtml(h.item.where || "") + "</span><br>" +
         '<span class="where">' + highlight(snippetAt(h.item.text, h.pos), kw) + "</span>";
       row.addEventListener("click", () => {
-        switchTab(h.item.panel);
-        if (h.item.panel === "codes" && typeof h.item.codeIdx === "number") {
-          showCode(h.item.codeIdx);
-        }
+        // 目标面板 + 代码段序号一起进 state，由 router 统一落地并同步地址栏
+        const st = searchHitState(h.item.panel, h.item.codeIdx);
+        if (st && navigate) navigate(st);
         hitsBox.innerHTML = "";
         input.value = "";
         clear.style.display = "none";
