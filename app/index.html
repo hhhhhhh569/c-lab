@@ -77,7 +77,10 @@
   <section id="panel-list" class="hidden">
     <div class="card">
       <h2>单链表动手玩</h2>
-      <p class="hint">试试头插和尾插，观察顺序差异；删除元素时注意头结点被删的情况。</p>
+      <p class="hint">
+        操作一次，再用「单步 →」一步步看指针怎么动。每个结点下方的小字是它的<b>虚拟内存地址</b>，
+        结点上方标的是当时有哪些指针指过来。虚线框表示这个结点已经被 <code>free</code> 了 —— 但指针可能还指着它。
+      </p>
 
       <div class="demo-row">
         <input type="text" id="pushVal" placeholder="数值" value="1">
@@ -85,11 +88,65 @@
         <button class="btn ghost" id="btnBack">尾插</button>
         <button class="btn ghost" id="btnDel">按值删除</button>
         <button class="btn ghost" id="btnRev">反转</button>
+        <button class="btn ghost" id="btnWrong">反例：顺序写错</button>
         <button class="btn ghost" id="btnClear">清空</button>
       </div>
 
-      <div class="node-row" id="nodeRow"></div>
+      <div class="step-bar">
+        <span class="lbl2">单步</span>
+        <button class="btn ghost" id="lStepPrev">← 上一步</button>
+        <button class="btn" id="lStepNext">下一步 →</button>
+        <button class="btn ghost" id="lStepAuto">自动播放</button>
+        <span class="lbl2" id="stepInfo"></span>
+      </div>
+
+      <div class="node-scroll">
+        <div class="node-row" id="nodeRow"></div>
+      </div>
+
+      <div class="step-code" id="stepCode"></div>
+      <div class="explain show" id="stepNote" style="margin-top:0">先做一次操作（头插 / 尾插 / 删除 / 反转），再点「单步」看指针是怎么动的。</div>
+
+      <h2 style="margin-top:22px">虚拟内存视图</h2>
+      <p class="hint">每个结点占一个「槽位」，地址按 16 字节递增。空闲的槽位也列出来 —— 这样才看得出 <code>free</code> 之后地址会被下一次 <code>malloc</code> 复用，而旧指针就成了<b>悬空指针</b>。</p>
+      <div class="mem-scroll">
+        <table class="cmp-table" id="memTable"></table>
+      </div>
+
       <div class="log" id="listLog">（操作日志会显示在这里）</div>
+    </div>
+
+    <div class="card">
+      <h2>三个高频题型</h2>
+      <p class="hint">这三个是考试和面试里出现率最高的链表题，都只用 O(1) 的额外空间。</p>
+
+      <div class="demo-row">
+        <select id="probSelect">
+          <option value="cycle">环形链表判环（快慢指针）</option>
+          <option value="merge">合并两个有序链表</option>
+          <option value="nth">删除倒数第 N 个结点</option>
+        </select>
+        <input type="text" id="probA" placeholder="链表 A" value="1 2 3 4 5" style="width:160px">
+        <input type="text" id="probB" placeholder="链表 B" value="2 4 6" style="width:140px;display:none">
+        <input type="text" id="probN" placeholder="N / 环节点下标（-1 无环）" value="-1" style="width:200px">
+        <button class="btn" id="probRun">运行</button>
+      </div>
+      <p class="hint" id="probHint"></p>
+
+      <div class="step-bar">
+        <span class="lbl2">单步</span>
+        <button class="btn ghost" id="pStepPrev">← 上一步</button>
+        <button class="btn" id="pStepNext">下一步 →</button>
+        <button class="btn ghost" id="pStepAuto">自动播放</button>
+        <span class="lbl2" id="probInfo"></span>
+      </div>
+
+      <div class="node-scroll">
+        <div class="node-row" id="probNodes"></div>
+      </div>
+      <div class="step-code" id="probCode"></div>
+      <div class="explain show" id="probNote" style="margin-top:0"></div>
+      <div class="explain show" id="probResult" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -221,6 +278,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
       <p class="hint">
         输入模式串，点「下一步」一步一步看 next 和 nextval 是怎么算出来的。
         采用王道教材的约定：<b>下标从 1 开始</b>，<code>next[1] = 0</code>。若你的教材从 0 开始编号，整体减 1。
+        表里 <b>next 和 nextval 并排</b>，被 nextval 优化的格子会标出来。
       </p>
 
       <div class="demo-row">
@@ -239,7 +297,26 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
         <table class="cmp-table" id="kmpTable"></table>
       </div>
 
-      <div class="explain show" id="kmpExplain" style="margin-top:0"></div>
+      <div class="explain show" id="kmpOptSummary" style="margin-top:0"></div>
+      <div class="explain show" id="kmpExplain" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>暴力匹配 vs KMP：为什么 KMP 快</h2>
+      <p class="hint">
+        同一对主串和模式串分别用两种算法跑一遍，比的是<b>字符比较次数</b>（不是循环轮数）。
+        暴力匹配每次失配都从模式串第 1 个字符重头比；KMP 靠 next 数组跳过已经确定相等的部分。
+      </p>
+
+      <div class="demo-row">
+        <input type="text" id="cmpText" placeholder="主串" value="ababcabcacbab" style="width:200px">
+        <input type="text" id="cmpPat" placeholder="模式串" value="abcac" style="width:140px">
+        <button class="btn" id="cmpRun">对比</button>
+      </div>
+      <div class="demo-row" id="cmpPresets"></div>
+
+      <div id="cmpResult"></div>
+      <div class="cmp-cols" id="cmpSteps"></div>
     </div>
 
     <div class="card">

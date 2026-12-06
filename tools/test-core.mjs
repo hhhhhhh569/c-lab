@@ -7,13 +7,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { esc, highlight } from "../app/core/html.js";
-import { longestBorder, buildKmp } from "../app/core/kmp.js";
+import { longestBorder, buildKmp, bruteMatch, kmpMatch, compareMatch, KMP_EDGE_CASES } from "../app/core/kmp.js";
 import { shuffle, pickQuestions, chaptersWithQuestions, grade } from "../app/core/quiz.js";
 import { createProgress, sortByBankOrder, LS_KEY } from "../app/core/progress.js";
 import { commentsOf, buildSearchIndex, searchIndex, snippetAt } from "../app/core/search.js";
 import { godboltUrl, decodeGodboltUrl } from "../app/core/godbolt.js";
 import { highlightC } from "../app/core/highlight.js";
-import { pushFront, pushBack, removeValue, reverseList } from "../app/core/list.js";
+import {
+  createList, valuesOf, nodeById, memRows, addrOf,
+  pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
+  hasCycleOp, mergeOp, removeNthOp
+} from "../app/core/list.js";
 
 import { PITFALLS } from "../app/data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "../app/data/reference.js";
@@ -302,29 +306,173 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   eq("空串安全", highlightC(""), "");
 }
 
-/* ==================== 12. 链表模型 ==================== */
+/* ==================== 12. 链表模型（带虚拟内存与单步轨迹） ==================== */
 {
-  eq("头插", pushFront([2, 3], 1), [1, 2, 3]);
-  eq("尾插", pushBack([1, 2], 3), [1, 2, 3]);
-  ok("头插不改原数组", (() => { const a = [2]; pushFront(a, 1); return a.length === 1; })());
+  // 头插：新结点拿最小空闲槽位，地址是 0x1000
+  const a = createList();
+  const r1 = pushFrontOp(a, 7);
+  eq("头插后值序列", valuesOf(r1.list), [7]);
+  ok("头插不改原 list", valuesOf(a).length === 0);
+  eq("头插有 3 步", r1.steps.length, 3);
+  eq("第一步分配到的地址", r1.steps[0].snap.ptrs[0].addr, "0x1000");
+  ok("每步都带快照", r1.steps.every((s) => s.snap && Array.isArray(s.snap.nodes)));
+  ok("每步都有说明", r1.steps.every((s) => typeof s.note === "string" && s.note.length > 5));
 
-  const head = removeValue([1, 2, 3], 1);
-  eq("删头结点成功", head.nodes, [2, 3]);
-  ok("删头结点标记 wasHead", head.wasHead === true);
+  // 尾插：要走一遍
+  const r2 = pushBackOp(r1.list, 8);
+  const r3 = pushBackOp(r2.list, 9);
+  eq("尾插后值序列", valuesOf(r3.list), [7, 8, 9]);
+  ok("尾插步数随长度增加", pushBackOp(r3.list, 10).steps.length > r2.steps.length);
+  // 链长 ≥ 2 时才需要沿 next 走
+  const longBack = pushBackOp(r3.list, 10);
+  ok("尾插里有沿 next 前进的步骤", longBack.steps.some((s) => (s.code || "").indexOf("q = q->next") !== -1));
 
-  const mid = removeValue([1, 2, 3], 2);
-  eq("删中间结点", mid.nodes, [1, 3]);
-  ok("删中间结点不是 wasHead", mid.wasHead === false);
+  // 地址：三个结点占三个槽位，递增 16
+  const rows = memRows(r3.list, -1);
+  eq("内存行数 = 槽位数", rows.length, 3);
+  eq("最小地址", rows[0].addr, "0x1000");
+  eq("地址步进 16 字节", rows[1].addr, "0x1010");
+  eq("第三个地址", rows[2].addr, "0x1020");
+  ok("每个占用槽位都写了 next 地址", rows[0].nextAddr === "0x1010" && rows[1].nextAddr === "0x1020");
+  ok("尾结点的 next 是 NULL", rows[2].nextAddr === null);
 
-  const none = removeValue([1, 2], 9);
-  ok("找不到时 found=false", none.found === false);
-  eq("找不到时链表不变", none.nodes, [1, 2]);
+  // 删除头结点：要区分「改 head」还是「改前一个的 next」
+  const del = removeValueOp(r3.list, 7);
+  eq("删头结点后序列", valuesOf(del.list), [8, 9]);
+  ok("删头结点 wasHead", del.wasHead === true);
+  ok("删头有一步写 head = head->next", del.steps.some((s) => (s.code || "").indexOf("head = head->next") !== -1));
+  const freedStep = del.steps.find((s) => s.snap.dangling);
+  ok("有一步标出了悬空指针", !!freedStep);
+  ok("悬空指针指向已释放的地址", freedStep.snap.dangling.addr === "0x1000");
+  ok("被删结点在快照里是 freed", (() => {
+    const st = del.steps.find((s) => (s.code || "").indexOf("free(") !== -1);
+    return st && st.snap.nodes.some((n) => n.freed && n.slot === 0);
+  })());
 
-  const rev = reverseList([1, 2, 3]);
-  eq("反转", rev.nodes, [3, 2, 1]);
+  // 删中间结点走的是另一套代码
+  const delMid = removeValueOp(r3.list, 8);
+  ok("删中间结点不是 wasHead", delMid.wasHead === false);
+  ok("删中间有一步写 prev->next", delMid.steps.some((s) => (s.code || "").indexOf("prev->next") !== -1));
+
+  // 找不到时链表不变
+  const none = removeValueOp(r3.list, 999);
+  ok("找不到 found=false", none.found === false);
+  eq("找不到时链表不变", valuesOf(none.list), [7, 8, 9]);
+
+  // 删除后地址会被复用：这是悬空指针能被看见的关键
+  const reuse = pushFrontOp(del.list, 100);
+  ok("free 后地址被下一次分配复用", memRows(reuse.list, -1).some((r) => r.addr === "0x1000" && !r.free));
+
+  // 反转
+  const rev = reverseOp(r3.list);
+  eq("反转后序列", valuesOf(rev.list), [9, 8, 7]);
   ok("反转标记 changed", rev.changed === true);
-  ok("长度 1 不反转", reverseList([1]).changed === false);
-  ok("空链表不反转", reverseList([]).changed === false);
+  ok("反转里有改 next 的步骤", rev.steps.some((s) => (s.code || "").indexOf("cur->next = prev") !== -1));
+  ok("长度 1 不反转", reverseOp(pushFrontOp(createList(), 1).list).changed === false);
+  ok("空链表不反转", reverseOp(createList()).changed === false);
+
+  // 反例：顺序写错会自环
+  const base = pushFrontOp(pushFrontOp(createList(), 2).list, 1).list;
+  const bad = wrongOrderOp(base, 9);
+  ok("反例产生自环（新结点 next 指向自己）", (() => {
+    const h = bad.list.head;
+    const n = nodeById(bad.list, h);
+    return n && n.next === h;
+  })());
+  ok("反例步数不少于 3", bad.steps.length >= 3);
+}
+
+/* ==================== 13. 三个高频题型 ==================== */
+{
+  const c1 = hasCycleOp([1, 2, 3, 4, 5], -1);
+  ok("无环时 hasCycle=false", c1.hasCycle === false);
+  ok("无环有结论文字", typeof c1.line === "string" && c1.line.indexOf("无环") !== -1);
+  ok("无环步数 >= 2", c1.steps.length >= 2);
+
+  const c2 = hasCycleOp([1, 2, 3, 4, 5], 2);
+  ok("有环时 hasCycle=true", c2.hasCycle === true);
+  ok("有环结论文字", c2.line.indexOf("有环") !== -1);
+  ok("有环最后一步两指针同结点", (() => {
+    const last = c2.steps[c2.steps.length - 1];
+    const slow = last.snap.ptrs.find((p) => p.name === "slow");
+    const fast = last.snap.ptrs.find((p) => p.name === "fast");
+    return slow && fast && slow.id === fast.id;
+  })());
+  ok("空链表按约定无环", hasCycleOp([], -1).hasCycle === false);
+
+  const m = mergeOp([1, 3, 5], [2, 4, 6]);
+  eq("合并结果", m.values, [1, 2, 3, 4, 5, 6]);
+  ok("合并结果有序", m.values.every((v, i) => i === 0 || v >= m.values[i - 1]));
+  ok("合并有多步", m.steps.length >= 5);
+
+  const n1 = removeNthOp([1, 2, 3, 4, 5], 2);
+  eq("删倒数第 2 个", n1.values, [1, 2, 3, 5]);
+  eq("删掉的值", n1.removed, 4);
+  eq("删倒数第 3 个（即头结点）", removeNthOp([1, 2, 3], 3).values, [2, 3]);
+  eq("删倒数第 1 个（即尾结点）", removeNthOp([1, 2, 3], 1).values, [1, 2]);
+  ok("删除路径里有哑结点起步", n1.steps[0].code.indexOf("dummy") !== -1);
+  ok("删除后 head 不再是哑结点", n1.list.head !== null && nodeById(n1.list, n1.list.head).value === 1);
+  ok("倒数第 N 个移除后有悬空指针说明", n1.steps.some((s) => s.snap.dangling));
+}
+
+/* ==================== 14. 暴力匹配 vs KMP ==================== */
+{
+  const cmp = compareMatch("ababcabcacbab", "abcac");
+  ok("KMP 能找到", cmp.kmp.found === true);
+  // 主串 ababcabcacbab、模式 abcac：命中起点是下标 5（0-based）
+  eq("起点是 5", cmp.kmp.index, 5);
+  ok("暴力与 KMP 起点一致", cmp.brute.index === cmp.kmp.index);
+  ok("KMP 比较次数少于暴力", cmp.kmp.cmps < cmp.brute.cmps,
+    "暴力 " + cmp.brute.cmps + " vs KMP " + cmp.kmp.cmps);
+  eq("省下的次数 = 两者之差", cmp.saved, cmp.brute.cmps - cmp.kmp.cmps);
+  ok("省下比例在 0~100", cmp.savedPct >= 0 && cmp.savedPct <= 100);
+
+  const cmp2 = compareMatch("aaaaaaaaab", "aaaaab");
+  ok("重复前缀时 KMP 也省下比较", cmp2.saved > 0);
+  ok("KMP 在 aaaaab 上找到", cmp2.kmp.found === true);
+  eq("在 4 位处找到", cmp2.kmp.index, 4);
+
+  const cmp3 = compareMatch("abc", "zzz");
+  ok("没找到时两者都是 -1", cmp3.brute.index === -1 && cmp3.kmp.index === -1);
+  ok("没找到时也统计了比较次数", cmp3.brute.cmps > 0 && cmp3.kmp.cmps > 0);
+
+  const drop = cmp.kmp.steps.find((s) => s.ok === false && s.j > 1);
+  ok("KMP 失配时明确说不回退主串", !!drop && drop.text.indexOf("不动") !== -1,
+    drop ? drop.text : "无这样的步骤");
+
+  eq("空模式串返回 null", compareMatch("abc", ""), null);
+}
+
+/* ==================== 15. 手算边界用例 ==================== */
+{
+  ok("边界用例有 4 个", KMP_EDGE_CASES.length === 4);
+  KMP_EDGE_CASES.forEach((c) => {
+    const d = buildKmp(c.pat);
+    eq('next("' + c.pat + '")', d.next.slice(1), c.next);
+    eq('nextval("' + c.pat + '")', d.nextval.slice(1), c.nextval);
+    ok('"' + c.pat + '" 有解释', typeof c.why === "string" && c.why.length > 10);
+  });
+  ok("aaaa 的 nextval 全是 0（全被优化）", buildKmp("aaaa").nextval.slice(1).every((x) => x === 0));
+  eq("aaaa 的优化位置有 3 个", buildKmp("aaaa").optimized.length, 3);
+  ok("ababab 有优化位置", buildKmp("ababab").optimized.length > 0);
+
+  const d = buildKmp("abaabcaba");
+  const expect = [];
+  for (let j = 2; j <= d.n; j++) if (d.nextval[j] !== d.next[j]) expect.push(j);
+  eq("optimized 与 nextval!=next 一致", d.optimized, expect);
+}
+
+/* ==================== 16. 题库 whyNot 完整性 ==================== */
+{
+  const missing = bank.questions.filter((q) => !Array.isArray(q.whyNot) || q.whyNot.length !== 4);
+  eq("每题都有 whyNot（4 项）", missing.length, 0);
+  const wrongPos = bank.questions.filter((q) => q.whyNot[q.answer] !== "");
+  eq("whyNot 正确项位置必须为空", wrongPos.length, 0);
+  const badCount = bank.questions.filter((q) => q.whyNot.filter((x) => x).length !== 3);
+  eq("每题正好 3 条理由", badCount.length, 0);
+  const tooShort = bank.questions.filter((q) =>
+    [0, 1, 2, 3].filter((i) => i !== q.answer).some((i) => String(q.whyNot[i] || "").length < 8));
+  eq("理由都不算太短", tooShort.length, 0);
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

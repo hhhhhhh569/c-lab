@@ -129,6 +129,29 @@ console.log("OK   难度分布: " + JSON.stringify(diff));
   if (!diff[d]) bad("没有难度 " + d + " 的题目，抽题会失衡");
 });
 
+/* ---------- 7.5 每题都必须有「其它选项为什么不对」 ---------- */
+{
+  let checked = 0;
+  data.questions.forEach((q) => {
+    const wn = q.whyNot;
+    if (!Array.isArray(wn) || wn.length !== 4) { bad(q.id + " 缺 whyNot（长度必须是 4）"); return; }
+    if (wn[q.answer] !== "") bad(q.id + " 的 whyNot 在正确选项位置应为空串");
+    const others = [0, 1, 2, 3].filter((i) => i !== q.answer);
+    others.forEach((i) => {
+      if (typeof wn[i] !== "string" || wn[i].length < 8) bad(q.id + " 选项 " + i + " 的 whyNot 太短");
+      const stripped = wn[i].replace(/<\/?(b|code|br|i|em|strong)>/g, "");
+      if (/[<>]/.test(stripped)) bad(q.id + " 选项 " + i + " 的 whyNot 里有未转义的 < 或 >");
+    });
+    // 正好 3 条非空、且都不在正确位置
+    const nonEmpty = wn.filter((x) => x).length;
+    if (nonEmpty !== 3) bad(q.id + " 的 whyNot 非空条数应为 3，实际 " + nonEmpty);
+    checked++;
+  });
+  if (checked === data.questions.length) {
+    console.log("OK   每道题都有 4 项 whyNot（正确项为空 + 其它 3 项各一条理由）");
+  }
+}
+
 /* ---------- 8. 题干里不该有未转义的裸 < > ---------- */
 data.questions.forEach((q) => {
   ["q", "explain"].forEach((k) => {

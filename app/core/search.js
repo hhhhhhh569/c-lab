@@ -34,7 +34,9 @@ export function buildSearchIndex(data) {
         kind: "题目",
         title: stripTags(q.q).slice(0, 60),
         where: (bank.topics.find((t) => t.id === q.topic) || {}).name || q.topic,
-        text: stripTags(q.q) + " " + stripTags(q.explain) + " " + q.options.join(" "),
+        // whyNot 也进索引：学生常常是「记得某个错误选项的说法」来找解释的
+        text: stripTags(q.q) + " " + stripTags(q.explain) + " " + q.options.join(" ") +
+          " " + stripTags((q.whyNot || []).join(" ")),
         panel: "quiz"
       });
     });

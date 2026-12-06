@@ -113,6 +113,25 @@ export function initQuiz(bank, progress, onAnswered) {
       const opts = el("div", "opts");
       const explain = el("div", "explain");
       explain.innerHTML = "<b>解析：</b>" + item.explain;
+      // 「为什么其他选项错」— 这是自学工具和普通题库 App 的核心差别
+      const whyNotBox = el("div", "whynot");
+      const whyNotList = el("ul", "whynot-list");
+      const wrongIdxs = [0, 1, 2, 3].filter((i) => i !== item.answer);
+      let hasWhyNot = false;
+      wrongIdxs.forEach((i) => {
+        const reason = item.whyNot && item.whyNot[i];
+        if (!reason) return;
+        hasWhyNot = true;
+        const li = el("li");
+        li.innerHTML = '<b class="wn-opt">' + String.fromCharCode(65 + i) + ". " + item.options[i] +
+          "</b><span class=\"wn-why\">" + reason + "</span>";
+        whyNotList.appendChild(li);
+      });
+      if (hasWhyNot) {
+        const head = el("div", "whynot-head", "其它选项为什么不对");
+        whyNotBox.appendChild(head);
+        whyNotBox.appendChild(whyNotList);
+      }
 
       const btns = [];
       item.options.forEach((text, oi) => {
@@ -136,6 +155,7 @@ export function initQuiz(bank, progress, onAnswered) {
           }
 
           explain.classList.add("show");
+          if (hasWhyNot) whyNotBox.classList.add("show");
           renderMeta();
           updateScore();
           if (onAnswered) onAnswered();
@@ -148,6 +168,7 @@ export function initQuiz(bank, progress, onAnswered) {
       box.appendChild(qtext);
       box.appendChild(opts);
       box.appendChild(explain);
+      box.appendChild(whyNotBox);
       quizList.appendChild(box);
     });
   }

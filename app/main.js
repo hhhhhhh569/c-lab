@@ -39,3 +39,4 @@ const quiz = initQuiz(bank, progress, () => search.invalidate());
 quiz.fillChapters();
 quiz.startQuiz();
 kmp.load("abaabcaba");
+kmp.runCompare();

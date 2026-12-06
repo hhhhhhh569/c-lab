@@ -178,6 +178,25 @@
   .explain.show { display: block; }
   .explain b { color: var(--accent); }
 
+  /* ---------- 其它选项为什么不对 ---------- */
+  .whynot {
+    display: none;
+    margin-top: 10px;
+    padding: 12px 14px;
+    background: #12161e;
+    border-left: 3px solid var(--warn);
+    border-radius: 0 8px 8px 0;
+    font-size: 12.5px;
+    line-height: 1.75;
+  }
+  .whynot.show { display: block; }
+  .whynot-head { color: var(--warn); font-weight: 600; margin-bottom: 8px; font-size: 12px; }
+  .whynot-list { list-style: none; margin: 0; padding: 0; }
+  .whynot-list li { padding: 5px 0; display: flex; flex-direction: column; gap: 2px; }
+  .whynot-list li + li { border-top: 1px dashed #232b38; }
+  .wn-opt { color: #c9d2e0; font-weight: 500; }
+  .wn-why { color: var(--muted); }
+
   /* ---------- 进度条 ---------- */
   .score-bar {
     display: flex;
@@ -244,20 +263,44 @@
   .node-row {
     display: flex;
     gap: 8px;
-    flex-wrap: wrap;
-    min-height: 46px;
+    flex-wrap: nowrap;
+    min-height: 84px;
     align-items: center;
-    padding: 14px;
+    padding: 22px 14px 14px;
     background: #0c1016;
     border: 1px solid var(--line);
     border-radius: 10px;
     margin-bottom: 12px;
+    width: max-content;
+    min-width: 100%;
+  }
+  /* 移动端：结点多时横向滚动，不挤压换行（换行会让「→」方向错乱） */
+  .node-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 6px;
+  }
+  .mem-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  .node-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+  .ptr-tag {
+    position: absolute;
+    top: -20px;
+    white-space: nowrap;
+    font-size: 10px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    color: var(--accent);
+    background: #17243a;
+    border: 1px solid #2c4470;
+    border-radius: 5px;
+    padding: 1px 6px;
   }
   .node {
     background: var(--panel2);
     border: 1px solid #33405a;
     color: var(--text);
-    min-width: 42px;
+    min-width: 48px;
     padding: 8px 12px;
     border-radius: 8px;
     text-align: center;
@@ -265,20 +308,55 @@
     font-variant-numeric: tabular-nums;
     position: relative;
     transition: .2s;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .node-val { font-weight: 600; }
+  .node-addr {
+    font-size: 9.5px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    color: var(--muted);
   }
   .node.new { border-color: var(--ok); background: #12291b; }
   .node.del { border-color: var(--err); background: #2a1517; }
-  .node.head::after {
-    content: "head";
-    position: absolute;
-    top: -18px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 10px;
-    color: var(--accent);
-    letter-spacing: .5px;
+  .node.cur { border-color: var(--accent); background: #17243a; }
+  .node.slow { border-color: var(--warn); background: #2a2312; }
+  .node.fast { border-color: #c586c0; background: #2a1a2a; }
+  /* 已 free 的结点：虚线框 + 划线，表示「指针还指着，但内存已还给分配器」 */
+  .node.freed {
+    border-style: dashed;
+    border-color: #5a3038;
+    background: #1a1214;
+    color: var(--err);
+    text-decoration: line-through;
   }
-  .arrow { color: var(--muted); font-size: 13px; }
+  .arrow { color: var(--muted); font-size: 13px; flex: none; }
+
+  .step-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .step-code {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px;
+    color: #9ece6a;
+    background: #0c1016;
+    border-left: 3px solid var(--ok);
+    border-radius: 6px;
+    padding: 7px 11px;
+    margin-bottom: 10px;
+    white-space: pre-wrap;
+    min-height: 15px;
+  }
+
+  tr.mem-hl td { background: #17243a !important; }
+  td.mem-live { color: var(--ok); }
+  td.mem-free { color: var(--muted); }
+  td.mem-reused { color: var(--warn); }
 
   .empty-note { color: var(--muted); font-size: 13px; font-style: italic; }
 
@@ -525,4 +603,78 @@
     color: var(--ok);
     font-size: 12px;
     align-self: center;
+  }
+
+  /* ---------- KMP: nextval 优化标记与暴力对比 ---------- */
+  .cmp-table td.opt-label { color: var(--muted); font-weight: 400; font-size: 11.5px; }
+  .cmp-table td.opt-mark { color: var(--ok); font-weight: 600; }
+  .cmp-table td.nv-opt { color: var(--ok); font-weight: 700; }
+  .cmp-bar-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 120px;
+    height: 20px;
+    background: #0f131a;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .cmp-bar { height: 100%; transition: width .4s; }
+  .cmp-bar.brute { background: #7a3b3b; }
+  .cmp-bar.kmp { background: #2f6b46; }
+  .cmp-bar-num {
+    position: absolute;
+    left: 8px;
+    top: 0;
+    line-height: 20px;
+    font-size: 11px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    color: #dfe6f2;
+  }
+  .cmp-line { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .cmp-name { width: 78px; flex: none; font-size: 13px; font-weight: 600; }
+  .cmp-note { font-size: 12px; color: var(--muted); flex: none; width: 92px; }
+  .cmp-legend { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+  .cmp-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-top: 16px;
+  }
+  @media (max-width: 760px) { .cmp-cols { grid-template-columns: 1fr; } }
+  .cmp-col { min-width: 0; }
+  .cmp-col-head {
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 9px;
+    border-radius: 6px 6px 0 0;
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    border-bottom: none;
+  }
+  .cmp-col-head.brute { color: #e88; }
+  .cmp-col-head.kmp { color: var(--ok); }
+  .cmp-step-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 0 0 6px 6px;
+    max-height: 260px;
+    overflow-y: auto;
+    font-size: 12px;
+  }
+  .cmp-step-list li {
+    padding: 6px 9px;
+    border-bottom: 1px solid #1a2029;
+    line-height: 1.6;
+    color: #c4cbd9;
+  }
+  .cmp-step-list li.s-bad { color: #e2a2a2; }
+  .cmp-step-list li.s-ok { color: #a9d3b5; }
+  .s-idx {
+    display: inline-block;
+    min-width: 18px;
+    color: var(--muted);
+    font-family: "Cascadia Code", Consolas, monospace;
   }

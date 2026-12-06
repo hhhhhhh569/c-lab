@@ -1,5 +1,5 @@
 /*
- * KMP 的 next / nextval 手算演示——纯函数，不碰 DOM。
+ * KMP 的 next / nextval 手算演示 + 暴力匹配对比 —— 纯函数，不碰 DOM。
  *
  * 约定与王道《数据结构》一致：下标从 1 开始，next[1] = 0。
  * 刻意按「定义」算：next[j] = p1…p(j-1) 的最长相等前后缀长度 + 1，
@@ -38,7 +38,7 @@ export function longestBorder(p, j) {
  * @returns {null|{s:string,p:string[],n:number,next:number[],nextval:number[],
  *                 steps:Array<{j:number,text:string}>,
  *                 border:Object<string,{len:number,prefix:string,suffix:string}>,
- *                 chosen:Object<string,number>}}
+ *                 optimized:number[]}}
  */
 export function buildKmp(raw) {
   const s = String(raw).replace(/\s+/g, "");
@@ -52,7 +52,6 @@ export function buildKmp(raw) {
   const nextval = new Array(n + 1).fill(0);
   const steps = [];
   const border = {};
-  const chosen = {};
 
   next[1] = 0;
   steps.push({
@@ -88,5 +87,141 @@ export function buildKmp(raw) {
     else nextval[v] = nextval[nj];             // 相等：继续往前借，避免无谓比较
   }
 
-  return { s, p, n, next, nextval, steps, border, chosen };
+  /*
+   * 被 nextval 优化掉的位置：p[j] == p[next[j]]，这时 nextval[j] != next[j]。
+   * 之所以要单独列出来，是因为「为什么 nextval 能少比几次」只在
+   * 「跳过去的字符和我自己相同」时才成立，这个条件是手算最容易记反的。
+   */
+  const optimized = [];
+  for (let j = 2; j <= n; j++) {
+    if (nextval[j] !== next[j]) optimized.push(j);
+  }
+
+  return { s, p, n, next, nextval, steps, border, optimized };
 }
+
+/* ==================== 暴力匹配 vs KMP ==================== */
+
+/**
+ * 暴力（朴素）匹配：主串 S 的每一位都当作可能的起点，逐个字符比。
+ * 统计「字符比较次数」——这才是两种算法真正的差距所在，而不是循环轮数。
+ * @param {string} text 主串
+ * @param {string} pat  模式串（非空）
+ * @returns {null|{found:boolean,index:number,cmps:number,steps:Array,text:string,pat:string}}
+ */
+export function bruteMatch(text, pat) {
+  const S = String(text).replace(/\s+/g, "");
+  const P = String(pat).replace(/\s+/g, "");
+  const n = S.length;
+  const m = P.length;
+  if (m === 0) return null;
+
+  let cmps = 0;
+  const steps = [];
+
+  for (let start = 0; start + m <= n; start++) {
+    let k = 0;
+    while (k < m) {
+      cmps++;
+      if (S[start + k] !== P[k]) break;
+      k++;
+    }
+    if (k === m) {
+      steps.push({ start, offset: k, matched: true, cmps, text: "从主串第 " + start + " 位起，全部 " + m + " 个字符比中——找到了。" });
+      return { found: true, index: start, cmps, steps, text: S, pat: P };
+    }
+    steps.push({
+      start, offset: k, matched: false, cmps,
+      text: "从主串第 " + start + " 位起比，比到模式串第 " + (k + 1) + " 个字符时失配（主串是 " +
+        (S[start + k] === undefined ? "越界" : esc(S[start + k])) + "，模式是 " + esc(P[k]) +
+        "）。"
+    });
+    if (steps.length >= 60) break; // 主串很长时不至于生成上千步
+  }
+  return { found: false, index: -1, cmps, steps, text: S, pat: P };
+}
+
+/**
+ * KMP 匹配：失配时模式串按 next 数组滑动，主串指针不回退。
+ * @param {string} text
+ * @param {string} pat
+ * @returns {null|{found:boolean,index:number,cmps:number,steps:Array,text:string,pat:string}}
+ */
+export function kmpMatch(text, pat) {
+  const S = String(text).replace(/\s+/g, "");
+  const P = String(pat).replace(/\s+/g, "");
+  const n = S.length;
+  const m = P.length;
+  if (m === 0) return null;
+
+  const d = buildKmp(P);
+  // next 用 1-based：next[j] 表示失配后模式串该从第几个字符继续比
+  const next = d.next;
+
+  let cmps = 0;
+  const steps = [];
+  let i = 0;   // 主串下标（0-based）
+  let j = 1;   // 模式串下标（1-based）
+
+  while (i < n && j <= m) {
+    cmps++;
+    if (S[i] === P[j - 1]) {
+      steps.push({
+        i, j, ok: true, cmps,
+        text: "主串第 " + i + " 位 " + esc(S[i]) + " == 模式第 " + j + " 位 " + esc(P[j - 1]) +
+          "，两者一起前进。"
+      });
+      i++;
+      j++;
+    } else {
+      if (j === 1) {
+        steps.push({
+          i, j, ok: false, cmps,
+          text: "主串第 " + i + " 位 " + esc(S[i]) + " 与模式第 1 位失配，next[1] = 0 → 主串往前一位（模式串整体右移）。"
+        });
+        i++;
+      } else {
+        const nj = next[j];
+        steps.push({
+          i, j, ok: false, cmps,
+          text: "主串第 " + i + " 位 " + esc(S[i]) + " 与模式第 " + j + " 位失配。j 跳到 <b>next[" + j + "] = " + nj + "</b>，" +
+            "主串指针<b>不动</b>——已经比过的 " + (nj - 1) + " 个字符不用重新比，这就是 KMP 省下来的部分。"
+        });
+        j = nj;
+        if (j === 0) { i++; j = 1; }
+      }
+    }
+  }
+
+  if (j > m) {
+    const index = i - m;
+    steps.push({
+      i, j, ok: true, cmps,
+      text: "模式串全部 " + m + " 位都比中，起点是主串第 " + index + " 位。"
+    });
+    return { found: true, index, cmps, steps, text: S, pat: P };
+  }
+  steps.push({ i, j, ok: false, cmps, text: "主串走完了还没匹配上，返回 -1。" });
+  return { found: false, index: -1, cmps, steps, text: S, pat: P };
+}
+
+/**
+ * 两种算法的对比结论。
+ * @returns {{brute:object, kmp:object, saved:number, savedPct:number, text:string, pat:string}}
+ */
+export function compareMatch(text, pat) {
+  const brute = bruteMatch(text, pat);
+  const kmp = kmpMatch(text, pat);
+  if (!brute || !kmp) return null;
+  const saved = brute.cmps - kmp.cmps;
+  const savedPct = brute.cmps === 0 ? 0 : Math.round(saved / brute.cmps * 100);
+  return { brute, kmp, saved, savedPct, text: brute.text, pat: brute.pat };
+}
+
+/** 手算最容易错的四个边界用例，带预期 next，用来做自检。 */
+export const KMP_EDGE_CASES = [
+  { pat: "a", next: [0], nextval: [0], why: "单字符：next[1] 是规定值 0，没有格子需要推。" },
+  { pat: "aaaa", next: [0, 1, 2, 3], nextval: [0, 0, 0, 0], why: "全相同字符：next 会 0,1,2,3 一路递增（每多一个字，前后缀就更长）；而 nextval 一路都是 0，因为跳过去的字符永远和自己相同，直接跳到头。" },
+  { pat: "ababab", next: [0, 1, 1, 2, 3, 4], nextval: [0, 1, 0, 1, 0, 1], why: "ababab：next 值随重复的 ab 递增；nextval 隔一位交替，奇数位被优化成 0/1。" },
+  { pat: "aaab", next: [0, 1, 2, 3], nextval: [0, 0, 0, 3], why: "aaab：前三个 a 的 nextval 都是 0（全被优化），最后一个 b 与它跳到的位置不同，所以保持 next[4] = 3。" }
+];
