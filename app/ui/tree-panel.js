@@ -34,6 +34,8 @@ export function initTreePanel() {
 
   function stopTimer() {
     if (state.timer !== null) { clearTimeout(state.timer); state.timer = null; }
+    // 所有暂停路径都汇到这里，刷新按钮就只需写一处，不会漏
+    paintAutoBtn();
   }
 
   function build(values) {
@@ -46,6 +48,11 @@ export function initTreePanel() {
   }
 
   function pickTraversal() {
+    /*
+     * 换遍历方式必须先停表：不停的话旧遍历的 tick 还在跑，
+     * 它会往新遍历的 events 上继续推进（甚至越界），而按钮停在「暂停」上不回来。
+     */
+    stopTimer();
     const t = TRAVERSALS.find((x) => x.key === orderSel.value) || TRAVERSALS[0];
     state.events = t.run(state.root);
     ruleBox.innerHTML = "<b>" + t.name + "</b>：" + t.rule;
@@ -161,16 +168,28 @@ export function initTreePanel() {
 
   function auto() {
     if (state.events.length === 0) return;
-    stopTimer();
+    // 已在播时再点 = 暂停（否则长遍历只能靠刷新停下来）
+    if (state.timer !== null) { stopTimer(); return; }
     if (state.at >= state.events.length - 1) state.at = 0;
     paint();
     const tick = () => {
-      if (state.at >= state.events.length - 1) { state.timer = null; return; }
+      if (state.at >= state.events.length - 1) { state.timer = null; paintAutoBtn(); return; }
       state.at += 1;
       paint();
       state.timer = setTimeout(tick, 420);
     };
     state.timer = setTimeout(tick, 420);
+    paintAutoBtn();
+  }
+
+  /** 播放键的两种状态；播到末尾自己停下时也要跟着回到「自动播放」。 */
+  function paintAutoBtn() {
+    const b = $("tStepAuto");
+    if (!b) return;
+    const playing = state.timer !== null;
+    b.textContent = playing ? "暂停" : "自动播放";
+    if (playing) b.setAttribute("aria-pressed", "true");
+    else b.removeAttribute("aria-pressed");
   }
 
   /* ---------- 挂钩 ---------- */

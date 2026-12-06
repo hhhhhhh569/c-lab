@@ -11,6 +11,21 @@ import {
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
   hasCycleOp, mergeOp, removeNthOp
 } from "../core/list.js";
+import { resolveStep, topicForAnim, OPS, MARKS } from "../core/link.js";
+
+/*
+ * 自动播放按钮的两种状态。
+ *
+ * 为什么不用文本里的 static 文案：播放器会在播到末尾时自己停下，
+ * 如果按钮不跟着变回「自动播放」，用户看到的是「暂停」却没有任何东西在播，
+ * 再点一下会以为要暂停，实际是重新开始。
+ */
+function paintAutoBtn(btn, playing) {
+  if (!btn) return;
+  btn.textContent = playing ? "暂停" : "自动播放";
+  if (playing) btn.setAttribute("aria-pressed", "true");
+  else btn.removeAttribute("aria-pressed");
+}
 
 /* ---------- 通用步骤播放器（基本操作与题型演示共用同一套逻辑） ---------- */
 function makePlayer(handles) {
@@ -20,7 +35,17 @@ function makePlayer(handles) {
     if (state.timer !== null) {
       clearTimeout(state.timer);
       state.timer = null;
+      notifyPlay();
     }
+  }
+
+  /**
+   * 通知外部「在播 / 停了」。
+   * 暂停键必须能反映真实状态：只看按钮文案的话，播完自动停下时按钮会一直写着
+   * 「暂停」，用户再点一下反而以为要暂停（其实那是重新播放）。
+   */
+  function notifyPlay() {
+    if (handles.onPlay) handles.onPlay(state.timer !== null);
   }
 
   function current() {
@@ -61,16 +86,23 @@ function makePlayer(handles) {
 
   function auto() {
     if (state.steps.length === 0) return;
-    stopTimer();
+    // 已经在自动播放时再点一次 = 暂停（否则用户没法让它停下来）
+    if (state.timer !== null) { stopTimer(); return; }
+    /*
+     * 暂停后从当前位置接着播，而不是回到开头。
+     * 回到开头会让「看到一半想暂停再看看」变成「重新看一遍」，
+     * 这个操作在单步动画里几乎是必然要做的。
+     */
     if (state.at >= state.steps.length - 1) state.at = 0;
     paint();
     const tick = () => {
-      if (state.at >= state.steps.length - 1) { state.timer = null; return; }
+      if (state.at >= state.steps.length - 1) { state.timer = null; notifyPlay(); paint(); return; }
       state.at += 1;
       paint();
       state.timer = setTimeout(tick, 850);
     };
     state.timer = setTimeout(tick, 850);
+    notifyPlay();
   }
 
   return {
@@ -130,9 +162,20 @@ function renderMem(table, snap) {
   const hlSlot = snap.hl && snap.hl.id ? (snap.nodes.find((x) => x.id === snap.hl.id) || {}).slot : -1;
   const rows = memRows({ mem: snap.nodes, head: snap.head }, hlSlot);
 
+  /*
+   * 无障碍：这张表是「数据表」而不是布局表，所以
+   *   ① 表头格加 scope="col"，屏幕阅读器才知道「占用」是「状态」列的值；
+   *   ② 表格本身有 aria-label，否则读出来只有「表格」两个字。
+   * 纯视觉上完全看不出来，但不加的话这一块对读屏用户等于不存在。
+   */
+  table.setAttribute("aria-label", "虚拟内存视图：每个结点的地址、值、next 指向与占用状态");
   const thead = el("thead");
   const hr = el("tr");
-  ["地址", "值", "next 指向", "状态"].forEach((t) => hr.appendChild(el("th", "", t)));
+  ["地址", "值", "next 指向", "状态"].forEach((t) => {
+    const th = el("th", "", t);
+    th.setAttribute("scope", "col");
+    hr.appendChild(th);
+  });
   thead.appendChild(hr);
   table.appendChild(thead);
 
@@ -153,7 +196,8 @@ function renderMem(table, snap) {
 
 /* ==================== 面板入口 ==================== */
 
-export function initListDemo() {
+export function initListDemo(hooks) {
+  const hk = hooks || {};
   const nodeRow = $("nodeRow");
   const listLog = $("listLog");
   const pushVal = $("pushVal");
@@ -161,11 +205,14 @@ export function initListDemo() {
   const stepCode = $("stepCode");
   const stepNote = $("stepNote");
   const stepInfo = $("stepInfo");
+  const linkBar = $("listLinkBar");
 
   // 当前链表状态（纯数据）与「悬空指针」提示
   let list = createList();
   let dangling = null;
   let logLines = [];
+  // 当前播放的是哪个操作（「练一道相关的题」要按它 + 当前步来选题目）
+  let curOp = null;
 
   function log(msg, kind) {
     const cls = kind === "ok" ? "ok" : kind === "bad" ? "bad" : "";
@@ -177,6 +224,7 @@ export function initListDemo() {
 
   /* ----- 基本操作的播放器 ----- */
   const basic = makePlayer({
+    onPlay: (playing) => paintAutoBtn($("lStepAuto"), playing),
     onStep(st, at, total) {
       if (!st) {
         nodeRow.innerHTML = "";
@@ -185,6 +233,7 @@ export function initListDemo() {
         stepNote.innerHTML = "先做一次操作（头插 / 尾插 / 删除 / 反转），再点「单步」看指针是怎么动的。";
         memTable.innerHTML = "";
         stepInfo.textContent = "";
+        renderLink(null, at);
         return;
       }
       renderNodes(nodeRow, st.snap);
@@ -193,8 +242,58 @@ export function initListDemo() {
       stepNote.innerHTML = st.note || "";
       stepInfo.textContent = "第 " + (at + 1) + " / " + total + " 步";
       dangling = st.snap.dangling || null;
+      renderLink(st, at);
+      syncHash(at);
     }
   });
+
+  /**
+   * 把「正在看哪一步」写进地址栏。
+   *
+   * 用 mark 而不是 step 序号（有 mark 时）：序号会随动画实现变化，
+   * 分享出去的链接会在下次改动画后落到别的地方；mark 是语义，落点运行时重新算。
+   * 这一步里没有对应 mark 时退回写序号，至少保证链接能复现到同一步。
+   *
+   * 走 router.sync（replaceState）而不是 go：用户每点一次「下一步」都塞一条历史记录，
+   * 会让返回键被卡在这一页里出不去。
+   */
+  function syncHash(at) {
+    if (!hk.sync || !curOp) return;
+    const st = basic.steps[at];
+    let mark = null;
+    if (st) {
+      const marks = MARKS.filter((m) => m.test(st));
+      // 取最具体的那个（MARKS 顺序即「具体 → 宽泛」）
+      if (marks.length) mark = marks[0].key;
+    }
+    hk.sync({ panel: "list", op: curOp, mark: mark, step: mark ? null : at });
+  }
+
+  /**
+   * 「练一道相关的题」按钮。
+   * 每一步都可能推荐不同的题——停在「悬空」那一步推 free 不置空，
+   * 停在「改 head」那一步推删除头结点的特例。这正是「不再猜」的意思。
+   */
+  function renderLink(step, at) {
+    if (!linkBar) return;
+    linkBar.innerHTML = "";
+    if (!curOp || !step) {
+      linkBar.style.display = "none";
+      return;
+    }
+    const hit = topicForAnim(curOp, at, basic.steps);
+    if (!hit || !hk.gotoQuizTopic) {
+      linkBar.style.display = "none";
+      return;
+    }
+    linkBar.style.display = "";
+    const b = el("button", "btn ghost link-btn", hit.label + " →");
+    b.type = "button";
+    b.title = "跳到自测页，只抽「" + hit.topic + "」这个知识点的题";
+    b.addEventListener("click", () => hk.gotoQuizTopic(hit.topic));
+    linkBar.appendChild(b);
+    linkBar.appendChild(el("span", "link-note", "看动画之后马上做一道，比只看更记得住。"));
+  }
 
   function loadResult(result) {
     list = result.list;
@@ -212,37 +311,48 @@ export function initListDemo() {
     return v;
   }
 
+  /*
+   * 记下「正在播放哪个操作」，再加载它的步骤。
+   * 必须集中在一处：curOp 只写一次，「练一道相关的题」才不会因为
+   * 某个按钮忘了记而推荐错题（这类漏记在页面上看不出来，只表现为推荐不对）。
+   */
+  function runOp(op, fn) {
+    curOp = op;
+    loadResult(fn(list));
+  }
+
   /* ----- 基本操作按钮 ----- */
   $("btnFront").addEventListener("click", () => {
     const v = readVal(pushVal);
     if (v === null) return;
-    loadResult(pushFrontOp(list, v));
+    runOp("front", (l) => pushFrontOp(l, v));
   });
 
   $("btnBack").addEventListener("click", () => {
     const v = readVal(pushVal);
     if (v === null) return;
-    loadResult(pushBackOp(list, v));
+    runOp("back", (l) => pushBackOp(l, v));
   });
 
   $("btnDel").addEventListener("click", () => {
     const v = readVal(pushVal);
     if (v === null) return;
-    loadResult(removeValueOp(list, v));
+    runOp("del", (l) => removeValueOp(l, v));
   });
 
   $("btnRev").addEventListener("click", () => {
-    loadResult(reverseOp(list));
+    runOp("rev", reverseOp);
   });
 
   $("btnWrong").addEventListener("click", () => {
     const v = readVal(pushVal);
     if (v === null) return;
-    loadResult(wrongOrderOp(list, v));
+    runOp("wrong", (l) => wrongOrderOp(l, v));
   });
 
   $("btnClear").addEventListener("click", () => {
     list = createList();
+    curOp = null;
     logLines = [];
     listLog.innerHTML = "";
     basic.set([], false);
@@ -269,6 +379,7 @@ export function initListDemo() {
   const probHint = $("probHint");
 
   const prob = makePlayer({
+    onPlay: (playing) => paintAutoBtn($("pStepAuto"), playing),
     onStep(st, at, total) {
       if (!st) {
         probNodes.innerHTML = "";
@@ -337,7 +448,58 @@ export function initListDemo() {
 
   /* ----- 初始化 ----- */
   basic.set([], false);
+  /*
+   * 播放键的文案由这里定，不靠 HTML 里的初始值：
+   * 靠 HTML 的话，只要有人改了标记或没写，按钮就会是空白的，
+   * 而「点一下才知道它是什么」是最不该出现的交互。
+   */
+  paintAutoBtn($("lStepAuto"), false);
+  paintAutoBtn($("pStepAuto"), false);
   syncProbInputs();
   log("初始为空链表。先用「头插」和「尾插」加几个结点，然后点「单步」看指针怎么动。");
   runProb();
+
+  /**
+   * 对外：进入某个操作的某一步。hash 深链与「看这一步的动画」按钮都走它。
+   *
+   * @param {string} op front/back/del/rev/wrong
+   * @param {{mark?:string, step?:number}} [target] 落点；都不给就停在第一步
+   * @returns {{op:string, idx:number|null}} idx 为实际落点（找不到 mark 时为 null）
+   *
+   * 为什么要重新跑一遍操作而不是「记住上次的步骤」：
+   *   分享链接进来时页面里可能还是初始空链表，根本没有步骤可跳；
+   *   而且同一操作的步骤数会随题库/演示数据变化。重跑一次才有确定的步骤数组，
+   *   也才能让「同一链接在任何人机器上落到同一步」成立。
+   * 操作的数据源固定为 1..5 的链（首元素与题号无关，只保证删除/反转有足够结点）。
+   */
+  function play(op, target) {
+    if (OPS.indexOf(op) === -1) return { op: op, idx: null };
+    const base = seedList();
+    const ops = {
+      front: () => pushFrontOp(base, 0),
+      back: () => pushBackOp(base, 6),
+      del: () => removeValueOp(base, 1),         // 删头结点：才有「改 head」这一步
+      rev: () => reverseOp(base),
+      wrong: () => wrongOrderOp(base, 9)
+    };
+    const result = ops[op]();
+    curOp = op;
+    list = result.list;
+    basic.set(result.steps, false);   // 先停在开头，再按 target 定位
+    if (result.log) log(result.log, result.found === false || result.changed === false ? "bad" : "ok");
+
+    const idx = resolveStep(result.steps, target || {});
+    if (idx !== null) basic.goto(idx);
+    return { op: op, idx: idx };
+  }
+
+  /** 演示用的固定链表 1..5（每次重跑都从同一状态出发，落点才可复现）。 */
+  function seedList() {
+    let l = createList();
+    let r = pushBackOp(l, 1);
+    [2, 3, 4, 5].forEach((v) => { r = pushBackOp(r.list, v); });
+    return r.list;
+  }
+
+  return { play, get steps() { return basic.steps; }, get at() { return basic.at; } };
 }

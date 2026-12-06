@@ -94,7 +94,7 @@ let fail = 0;
  * 所以最后额外断言「执行的断言数不少于预期条数」。
  */
 let cases = 0;
-const MIN_CASES = 50;
+const MIN_CASES = 70;
 const ok = (label, cond, extra) => {
   cases++;
   if (cond) console.log("OK   " + label);
@@ -379,7 +379,140 @@ try {
     dueAfterReload);
   ok("刷新后今日复习入口仍可见", await page.locator("#dueBar:not(.hidden)").count() === 1);
 
-  /* ---------- 13. 没有页面级 JS 错误 ---------- */
+  /* ---------- 13. hash 深链：分享链接进来要能落到那一步 ---------- */
+  /*
+   * 用真实的 file:// + 带 hash 的地址重新加载，模拟「把链接发给同学」。
+   * 这一步只有真实浏览器能验：hash 解析、hashchange、以及 main.js 里
+   * 「先建面板再 start()」的顺序，三者任一错都会表现为「打开链接停在第一页」。
+   */
+  await page.goto(PAGE + "#panel=list&op=del&mark=dangling");
+  await page.waitForTimeout(150);
+  ok("深链把页面切到了链表页",
+    await page.locator("#panel-list:not(.hidden)").count() === 1,
+    "可见链表面板数 " + await page.locator("#panel-list:not(.hidden)").count());
+  const deepStepInfo = await page.locator("#stepInfo").textContent();
+  ok("深链停在了 mark 指定的那一步（不是第一步）",
+    /第 \d+ \/ \d+ 步/.test(deepStepInfo) && !deepStepInfo.startsWith("第 1 "),
+    deepStepInfo);
+  ok("那一步的讲解里提到悬空",
+    (await page.locator("#stepNote").innerHTML()).indexOf("悬空") !== -1,
+    (await page.locator("#stepNote").innerHTML()).slice(0, 80));
+  ok("深链上「练一道相关的题」按钮出现了",
+    await page.locator("#listLinkBar button").count() === 1);
+
+  /* ---------- 14. 动画 → 题：点「练一道相关的题」回到自测页 ---------- */
+  await page.locator("#listLinkBar button").first().click();
+  await page.waitForTimeout(150);
+  ok("点「练一道相关的题」切到了自测页",
+    await page.locator("#panel-quiz:not(.hidden)").count() === 1);
+  ok("自测页只抽该知识点的题（题数很少）",
+    await page.locator(".qbox").count() > 0 && await page.locator(".qbox").count() <= 2,
+    String(await page.locator(".qbox").count()));
+  ok("提示语说明是「只练某个知识点」",
+    (await page.locator("#modeHint").textContent()).indexOf("只练") !== -1,
+    await page.locator("#modeHint").textContent());
+  ok("地址栏带上了 panel=quiz 与 topic",
+    page.url().indexOf("panel=quiz") !== -1 && page.url().indexOf("topic=") !== -1,
+    page.url().split("#")[1]);
+
+  /* ---------- 15. 题 → 动画：答错后解析里的按钮能跳回去 ---------- */
+  /*
+   * 这一组题来自 t28（free 不置空），答错后应出现「看这一步的动画」。
+   * 点它必须回到链表页、且停在悬空那一步——与上面深链落点一致，
+   * 但走的是「面板回调 → router.go」这条路径，和直接输地址栏不同。
+   */
+  const animBox = page.locator(".qbox").first();
+  ok("能取到这一组的题号", typeof (await page.evaluate(() => window.__clab.quiz.questionsInSet()[0])) === "string");
+  /*
+   * 逐个选项试：点完没出现动画按钮，说明那一下答对了（答对不显示按钮），
+   * 重新加载深链换个选项再试。这样不需要把正确答案读出来——
+   * E2E 关心的是「答错 → 出现按钮 → 点它能跳回去」这条链路。
+   */
+  let animShown = false;
+  for (let i = 0; i < 4 && !animShown; i++) {
+    if (i > 0) {
+      await page.goto(PAGE + "#panel=quiz&topic=t28");
+      await page.waitForTimeout(150);
+    }
+    await page.locator(".qbox").first().locator(".opt").nth(i).click();
+    await page.waitForTimeout(120);
+    animShown = await page.locator(".qbox").first().locator(".anim-link.show").count() === 1;
+  }
+  ok("答错后出现「看这一步的动画」按钮", animShown);
+
+  if (animShown) {
+    await page.locator(".qbox").first().locator(".anim-link.show button").first().click();
+    await page.waitForTimeout(150);
+    ok("点动画按钮切回了链表页",
+      await page.locator("#panel-list:not(.hidden)").count() === 1);
+    const backInfo = await page.locator("#stepInfo").textContent();
+    ok("落点与深链一致（还是悬空那一步）", backInfo === deepStepInfo,
+      deepStepInfo + " vs " + backInfo);
+    ok("地址栏也跟着变成了 list + del + dangling",
+      page.url().indexOf("panel=list") !== -1 && page.url().indexOf("mark=dangling") !== -1,
+      page.url().split("#")[1]);
+  }
+
+  /* ---------- 16. 单步时地址栏同步（链接内容可复现） ---------- */
+  await page.goto(PAGE + "#panel=list&op=del");
+  await page.waitForTimeout(150);
+  const hashStart = page.url().split("#")[1] || "";
+  await page.locator("#lStepNext").click();
+  await page.waitForTimeout(120);
+  const hashAfterStep = page.url().split("#")[1] || "";
+  ok("按「下一步」后地址栏 hash 变了（每一步都可分享）", hashAfterStep !== hashStart,
+    hashStart + " -> " + hashAfterStep);
+  ok("hash 里带着当前操作", hashAfterStep.indexOf("op=del") !== -1, hashAfterStep);
+  // 前进/后退不该被每步的 replaceState 挤爆：返回一次应回到上一页而不是同页
+  await page.locator("#lStepNext").click();
+  await page.waitForTimeout(120);
+  ok("连续单步不会让按钮状态错乱", await page.locator("#lStepAuto").textContent() === "自动播放");
+
+  /* ---------- 17. 自动播放的暂停键（真实浏览器里也验一遍） ---------- */
+  await page.goto(PAGE + "#panel=sort");
+  await page.waitForTimeout(150);
+  eq("排序页暂停键初始是「自动播放」", await page.locator("#sStepAuto").textContent(), "自动播放");
+  await page.locator("#sStepAuto").click();
+  eq("点开始后变成「暂停」", await page.locator("#sStepAuto").textContent(), "暂停");
+  await page.waitForTimeout(200);
+  await page.locator("#sStepAuto").click();
+  eq("再点一次就暂停（按钮回到「自动播放」）", await page.locator("#sStepAuto").textContent(), "自动播放");
+  const pausedFrame = await page.locator("#sortStepInfo").textContent();
+  await page.waitForTimeout(400);
+  eq("暂停后真的不再前进（帧号冻住）",
+    await page.locator("#sortStepInfo").textContent(), pausedFrame);
+
+  /* ---------- 18. 静态 a11y 标记（只在真实 DOM 里能查） ---------- */
+  /*
+   * 这几条断言的是 index.html 里的真实标记，DOM 桩按 id 造元素、不解析 HTML，
+   * 所以只能在这里验。放在 E2E 是它唯一有意义的位置。
+   */
+  await page.goto(PAGE + "#panel=list");
+  await page.waitForTimeout(150);
+  await page.locator("#btnFront").click();
+  await page.waitForTimeout(80);
+  ok("内存表有 aria-label",
+    (await page.locator("#memTable").getAttribute("aria-label") || "").length > 0,
+    String(await page.locator("#memTable").getAttribute("aria-label")));
+  eq("内存表 4 个表头格", await page.locator("#memTable th").count(), 4);
+  eq("表头格都带 scope=col", await page.locator('#memTable th[scope="col"]').count(), 4);
+
+  await page.goto(PAGE + "#panel=sort");
+  await page.waitForTimeout(150);
+  eq("柱状图是 role=img 且有文字替代", await page.locator('#sortBars[role="img"][aria-label]').count(), 1);
+  eq("排序单步条是 role=group 且有标签",
+    await page.locator('.step-bar[role="group"][aria-label="排序单步控制"]').count(), 1);
+
+  await page.goto(PAGE + "#panel=tree");
+  await page.waitForTimeout(150);
+  eq("树画布有文字替代", await page.locator('#treeCanvas[role="img"][aria-label]').count(), 1);
+  ok("树画布的文字替代指向下方的文字版顺序",
+    (await page.locator("#treeCanvas").getAttribute("aria-label")).indexOf("访问顺序") !== -1,
+    String(await page.locator("#treeCanvas").getAttribute("aria-label")));
+  eq("遍历单步条是 role=group 且有标签",
+    await page.locator('.step-bar[role="group"][aria-label="遍历单步控制"]').count(), 1);
+
+  /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {
   ok("E2E 执行未抛异常", false, String(e && e.message));

@@ -89,6 +89,12 @@ export function makeEl(tag) {
      * 判断某个子元素是不是题目框，返回 undefined 会把所有子元素都算进去。
      */
     getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+    /*
+     * removeAttribute 是真实 DOM 就有的方法（自动播放键用它清 aria-pressed）。
+     * 桩里缺了它，会让「代码正确但在桩上抛异常」的假红出现——这跟
+     * 「桩提供了平台没有的方法导致假绿」是同一类错误的两面，都要避免。
+     */
+    removeAttribute(k) { delete this.attrs[k]; },
     addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
     dispatch(type, ev) { (this._listeners[type] || []).forEach((fn) => fn(ev || {})); },
     select() {},

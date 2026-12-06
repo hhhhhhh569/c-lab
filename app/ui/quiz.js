@@ -4,14 +4,17 @@ import { esc } from "../core/html.js";
 import { pickQuestions, chaptersWithQuestions } from "../core/quiz.js";
 import { sortByBankOrder } from "../core/progress.js";
 import { recommend } from "../core/recommend.js";
+import { animForTopic } from "../core/link.js";
 
 /**
  * @param {object} bank            题库
  * @param {object} progress        core/progress.js 的实例
  * @param {Function} onAnswered    答完一题后的回调（刷新搜索索引等）
- * @param {{switchTab?:Function, kmpLoad?:Function}} [hooks]
+ * @param {{switchTab?:Function, kmpLoad?:Function, gotoAnim?:Function, syncHash?:Function}} [hooks]
  *   推荐卡片的动作要跳页签 / 载入 KMP 模式串，这两个能力不属于自测面板，
  *   所以从外部注入。缺省时按钮仍然渲染，但点了不会有反应（测试里就是这样跑）。
+ *   gotoAnim(topic) 是「看这一步的动画」的去处（跳链表演示页 + 预置步骤）。
+ *   syncHash(state) 把当前所在状态写回地址栏。
  */
 export function initQuiz(bank, progress, onAnswered, hooks) {
   const hk = hooks || {};
@@ -48,6 +51,28 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
    * 「本组还剩几道没复习」这类判断会被途中变化的到期集合搞乱。
    */
   let dueList = [];
+  /*
+   * 当前按知识点过滤的 topic id（动画页跳过来时设置）。
+   * 与 retrySet 分开记：retrySet 的题来自显式 id 列表，topicFilter 的题来自知识点筛选，
+   * 两者混进一个变量会导致「重做推荐」和「按知识点练」互相覆盖。
+   */
+  let topicFilter = null;
+  /*
+   * 被强迫的抽题模式（deep link / 联动入口用）。
+   *
+   * 为什么需要它：下拉框里没有「按知识点」这个选项（那是给链接用的，不是让用户选的），
+   * 而 `select.value = "topic"` 在浏览器里会被当成「不存在的选项」→ value 变成空串，
+   * 于是 runQuiz 读到的模式是 ""，工作完全不对。所以模式不靠下拉框承载，
+   * 而是「下拉框值」与「外部指定值」两者取其一：modeOverride 优先。
+   * 用户自己动下拉框时 modeOverride 必须清掉，否则他选了「全部题目」也没反应。
+   */
+  let modeOverride = null;
+
+  /** 当前生效的抽题模式。 */
+  function currentMode() {
+    if (retrySet) return "custom";
+    return modeOverride || modeSelect.value;
+  }
 
   /* ---------- 进度条 ---------- */
   function renderMastery() {
@@ -91,53 +116,99 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
   /** 从到期列表重新抽一组题，并切到 due 模式。 */
   function startDue() {
     retrySet = false;
+    topicFilter = null;
+    modeOverride = null;
     dueList = progress.dueToday();
     modeSelect.value = "due";
     runQuiz(dueList.map((x) => x.id));
   }
 
   function renderMeta() {
-    const mode = modeSelect.value;
+    /*
+     * 用 currentMode() 而不是 modeSelect.value：按知识点练时 modeOverride 才是真相源，
+     * 下拉框里根本没有对应的 option（去了也读不出正确值）。
+     */
+    const mode = currentMode();
     chapterSelect.style.display = mode === "chapter" ? "" : "none";
     qWrongNEl.textContent = progress.wrong.length;
     renderMastery();
     renderDue();
     modeHint.textContent = retrySet
       ? "重做推荐里的 " + quizSet.length + " 道"
-      : mode === "due"
-        ? (quizSet.length ? "今天到期 " + quizSet.length + " 道" : "今天没有到期的题——明天再来")
-        : mode === "all"
-          ? "共 " + bank.questions.length + " 道"
-          : mode === "wrong" && progress.wrong.length === 0
-            ? "错题本是空的——先在别的模式里做错几道"
-            : "";
+      : mode === "topic"
+        ? (quizSet.length
+          ? "只练「" + progress.topicName(topicFilter) + "」：" + quizSet.length + " 道"
+          : "这个知识点暂时没有题目")
+        : mode === "due"
+          ? (quizSet.length ? "今天到期 " + quizSet.length + " 道" : "今天没有到期的题——明天再来")
+          : mode === "all"
+            ? "共 " + bank.questions.length + " 道"
+            : mode === "wrong" && progress.wrong.length === 0
+              ? "错题本是空的——先在别的模式里做错几道"
+              : "";
   }
 
   /* ---------- 一组的开始与渲染 ---------- */
   function startQuiz() {
     retrySet = false;
+    topicFilter = null;
+    modeOverride = null;
     runQuiz();
   }
 
   /** 由推荐卡片的「重做这 N 道」调用：直接按 id 组一组题。 */
   function startRetry(ids) {
     retrySet = true;
+    topicFilter = null;
+    modeOverride = null;
     runQuiz(ids);
+  }
+
+  /**
+   * 由动画页「练一道相关的题」或 hash 深链调用：只抽某个知识点的题。
+   * @param {string} topic topic id
+   */
+  function filterTopic(topic) {
+    if (!topic) return;
+    retrySet = false;
+    topicFilter = topic;
+    modeOverride = "topic";
+    runQuiz();
+  }
+
+  /** 深链指向某道具体的题时，把它滚到视野里并高亮一下。 */
+  function focusQuestion(qid) {
+    if (!qid) return null;
+    /*
+     * 变量不能叫 boxes——那会遮蔽同作用域里的 boxes() 函数，
+     * 于是 `const boxes = boxes()` 在初始化前自引用，直接抛 TDZ 错误。
+     */
+    const hits = boxes().filter((b) => {
+      const i = Number(b.getAttribute("data-qi"));
+      return quizSet[i] && quizSet[i].id === qid;
+    });
+    const box = hits[0];
+    if (!box) return null;
+    if (box.scrollIntoView) box.scrollIntoView({ block: "center" });
+    box.classList.add("focused");
+    return qid;
   }
 
   function runQuiz(customIds) {
     // 每次开新一组都重算到期集合：上一组答对/答错的题会改变自己的到期日
     dueList = progress.dueToday();
-    const mode = retrySet ? "custom" : modeSelect.value;
+    const mode = currentMode();
     /*
-     * due 模式的题源就是 dueList（已按「逾期越久越靠前」排好）；
-     * 其余模式按各自规则抽题。
+     * 三种「按 id 列表 / 按知识点」的模式共用一个分支：
+     *   custom —— 推荐卡片的「重做这 N 道」
+     *   due    —— 今日复习
+     *   topic  —— 动画页跳过来，按知识点过滤
      */
-    const r = (mode === "custom" || mode === "due")
-      ? pickQuestions(mode, { ids: mode === "due" ? dueList.map((x) => x.id) : customIds }, {
-        bank,
-        wrong: progress.wrong
-      })
+    const r = (mode === "custom" || mode === "due" || mode === "topic")
+      ? pickQuestions(mode, {
+        ids: mode === "due" ? dueList.map((x) => x.id) : customIds,
+        topic: mode === "topic" ? topicFilter : null
+      }, { bank, wrong: progress.wrong })
       : pickQuestions(mode, { chapter: chapterSelect.value }, {
         bank,
         wrong: progress.wrong
@@ -294,6 +365,24 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
         whyNotBox.appendChild(whyNotList);
       }
 
+      /*
+       * 「看这一步的动画」按钮：只有该知识点真有对应动画时才出现。
+       * 硬凑一个按钮比不提供更糟——点过去看到无关内容，以后就再也不点了。
+       * 答错时才显示（用户自己的要求：答错 → 解析里多一个按钮），
+       * 因为答对的人不需要补这一步；同时它也只回答错的场景才符合「哪里不懂看哪里」。
+       */
+      const anim = animForTopic(item.topic);
+      const animBar = el("div", "anim-link");
+      if (anim && hk.gotoAnim) {
+        const ab = el("button", "btn ghost link-btn", anim.label + " →");
+        ab.type = "button";
+        ab.title = "跳到链表演示页并停在对应那一步";
+        ab.addEventListener("click", () => hk.gotoAnim(item.topic));
+        animBar.appendChild(ab);
+        animBar.appendChild(el("span", "link-note",
+          "做错了说明这一步没真懂，看动画比再看一遍文字管用。"));
+      }
+
       const btns = [];
       /*
        * 把「答这道题」抽成一个具名函数，键盘和鼠标都走它。
@@ -327,6 +416,11 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
 
         explain.classList.add("show");
         if (hasWhyNot) whyNotBox.classList.add("show");
+        /*
+         * 动画按钮只在**答错**时出现。答对的人不需要补这一步，
+         * 而且「哪里不懂看哪里」的入口越克制，点它的人越会认真看。
+         */
+        if (!right && animBar.children.length) animBar.classList.add("show");
         renderMeta();
         updateScore();
         // 答完一题就可能满足「推荐条件」，所以这里也要重算一次
@@ -353,6 +447,7 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
       box.appendChild(qtext);
       box.appendChild(opts);
       box.appendChild(explain);
+      box.appendChild(animBar);
       box.appendChild(whyNotBox);
       quizList.appendChild(box);
     });
@@ -371,6 +466,13 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
   });
 
   modeSelect.addEventListener("change", () => {
+    /*
+     * 用户自己动了下拉框 = 明确表达了新的抽题意图，
+     * 所以必须清掉 deep link / 联动入口留下的 modeOverride，
+     * 否则他选了「全部题目」也会被上一轮的 topic 模式顶着，点了没反应。
+     */
+    modeOverride = null;
+    topicFilter = null;
     renderMeta();
     startQuiz();
   });
@@ -464,8 +566,17 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
     startQuiz,
     startRetry,
     startDue,
+    /** 外部入口：按知识点练（动画页的「练一道相关的题」与 hash 深链）。 */
+    filterTopic,
+    /** 外部入口：把某道题滚进视野（hash 里带 q= 时用）。 */
+    focusQuestion,
     renderQuiz,
     fillChapters,
+    /** 当前是否按知识点过滤，以及过滤的是哪个（E2E 与测试断言用）。 */
+    topicFilter() { return topicFilter; },
+    currentMode,
+    /** 当前这一组的题目 id，按显示顺序（测试定位题框、E2E 断言用）。 */
+    questionsInSet() { return quizSet.map((q) => q.id); },
     /** 今日到期的题（顺序 = 复习顺序），供测试与「错题本」列表复用。 */
     dueList() { return dueList.slice(); },
     /** 键盘测试用：把当前光标设到第 q 题、第 o 个选项。 */

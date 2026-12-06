@@ -12,10 +12,13 @@ export function shuffle(arr, rng = Math.random) {
 
 /**
  * 按模式抽一组题。
- * @param {"random10"|"random"|"chapter"|"wrong"|"all"|"custom"|"due"} mode
- * @param {{chapter?:string, ids?:string[]}} opt
+ * @param {"random10"|"random"|"chapter"|"wrong"|"all"|"custom"|"due"|"topic"} mode
+ * @param {{chapter?:string, ids?:string[], topic?:string}} opt
  *   custom 模式必传 ids：由诊断推荐「重做这 N 道」给出，按题库顺序排列。
  *   due    模式必传 ids：由 progress.dueToday() 给出（今天到期的题），按到期顺序。
+ *   topic  模式必传 topic：只抽某个知识点的题。动画页「练一道相关的题」用它——
+ *     按**知识点**而不是章节过滤，因为「删除头结点要单独判一次」这种诉求
+ *     对应的是一道具体的题，落在某一章里正好会带出一堆无关的题。
  * @param {{bank:object, wrong:string[], rng?:Function}} deps
  * @returns {{list:Array, meta:{label:string, hint:string}}}
  */
@@ -23,6 +26,22 @@ export function pickQuestions(mode, opt, { bank, wrong, rng } = {}) {
   const o = opt || {};
   if (!bank) return { list: [], meta: { label: "", hint: "" } };
   const all = bank.questions;
+
+  if (mode === "topic") {
+    /*
+     * 不洗牌：按知识点练时通常只有 1–2 道题，洗不洗对体验没差别，
+     * 但**顺序稳定**对「同一个链接落到同一道题」是必要的（分享、E2E 都依赖它）。
+     */
+    const t = o.topic;
+    const list = all.filter((q) => q.topic === t);
+    return {
+      list: list,
+      meta: {
+        label: t ? topicName(bank, t) : "按知识点",
+        hint: list.length ? "共 " + list.length + " 道" : "这个知识点暂时没有题目"
+      }
+    };
+  }
 
   if (mode === "custom" || mode === "wrong" || mode === "due") {
     /*
@@ -67,6 +86,13 @@ export function pickQuestions(mode, opt, { bank, wrong, rng } = {}) {
 
   const n = Math.min(10, all.length);
   return { list: shuffle(all, rng).slice(0, n), meta: { label: "随机 10 题", hint: `从 ${all.length} 道里抽 ${n} 道` } };
+}
+
+/** 知识点名（章节下拉、模式标签都要用）。 */
+export function topicName(bank, topicId) {
+  if (!bank || !topicId) return "";
+  const t = bank.topics.find((x) => x.id === topicId);
+  return t ? t.name : topicId;
 }
 
 /** 章节下拉里只列出「真有题」的章节，按题库 meta.chapters 的顺序。 */

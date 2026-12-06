@@ -117,7 +117,7 @@
         <button class="btn ghost" id="btnClear">清空</button>
       </div>
 
-      <div class="step-bar">
+      <div class="step-bar" role="group" aria-label="链表操作单步控制">
         <span class="lbl2">单步</span>
         <button class="btn ghost" id="lStepPrev">← 上一步</button>
         <button class="btn" id="lStepNext">下一步 →</button>
@@ -131,6 +131,12 @@
 
       <div class="step-code" id="stepCode"></div>
       <div class="explain show" id="stepNote" style="margin-top:0">先做一次操作（头插 / 尾插 / 删除 / 反转），再点「单步」看指针是怎么动的。</div>
+
+      <!--
+        「练一道相关的题」：随当前步变化，跳回自测页并只抽这个知识点的题。
+        放在步骤区正下方，因为「这一步讲了什么」和「该练哪道题」是一件事的两面。
+      -->
+      <div class="link-bar" id="listLinkBar" style="display:none"></div>
 
       <h2 style="margin-top:22px">虚拟内存视图</h2>
       <p class="hint">每个结点占一个「槽位」，地址按 16 字节递增。空闲的槽位也列出来 —— 这样才看得出 <code>free</code> 之后地址会被下一次 <code>malloc</code> 复用，而旧指针就成了<b>悬空指针</b>。</p>
@@ -403,7 +409,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
         <span class="lbl2" id="sortSizeLabel"></span>
       </div>
 
-      <div class="step-bar">
+      <div class="step-bar" role="group" aria-label="排序单步控制">
         <span class="lbl2">单步</span>
         <button class="btn ghost" id="sStepPrev">← 上一步</button>
         <button class="btn" id="sStepNext">下一步 →</button>
@@ -413,7 +419,9 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
       </div>
 
       <div class="bars-scroll">
-        <div class="bars" id="sortBars"></div>
+        <!-- 柱状图对读屏没意义，给出文字摘要（帧数/比较次数在下方的记分条里） -->
+        <div class="bars" id="sortBars" role="img"
+             aria-label="排序过程柱状图：每一步的数组状态，动画本身不提供读屏描述"></div>
       </div>
       <div class="explain show" id="sortNote" style="margin-top:0"></div>
 
@@ -454,7 +462,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
         <button class="btn" id="treeRun">重建并遍历</button>
       </div>
 
-      <div class="step-bar">
+      <div class="step-bar" role="group" aria-label="遍历单步控制">
         <span class="lbl2">单步</span>
         <button class="btn ghost" id="tStepPrev">← 上一步</button>
         <button class="btn" id="tStepNext">下一步 →</button>
@@ -463,7 +471,9 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
       </div>
 
       <div class="tree-scroll">
-        <div class="tree-canvas" id="treeCanvas"></div>
+        <!-- 画布对读屏无意义；遍历出的访问顺序有文字版（下方「访问顺序」） -->
+        <div class="tree-canvas" id="treeCanvas" role="img"
+             aria-label="二叉树的图形化布局；遍历顺序请看下方「访问顺序」文字"></div>
       </div>
 
       <div class="explain show" id="treeRule" style="margin-top:0"></div>

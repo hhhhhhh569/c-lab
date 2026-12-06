@@ -23,6 +23,12 @@ import {
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
   hasCycleOp, mergeOp, removeNthOp
 } from "../app/core/list.js";
+import { parseHash, buildHash, mergeState, sameState, PANELS } from "../app/core/hash.js";
+import {
+  MARKS, MARK_KEYS, markLabel, resolveStep, animForTopic, topicForAnim,
+  animStateForTopic, quizStateForTopic, OPS, OP_LABEL
+} from "../app/core/link.js";
+import { topicName } from "../app/core/quiz.js";
 
 import { PITFALLS } from "../app/data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "../app/data/reference.js";
@@ -801,6 +807,244 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   // due 不依赖 wrong[]：答对清出错题本的题仍能被复习
   const dueOnly = pickQuestions("due", { ids: ["q01"] }, { bank, wrong: [], rng });
   eq("due 与错题本解耦（wrong 为空也能抽到）", dueOnly.list.length, 1);
+}
+
+/* ==================== 22. hash 状态编解码 ==================== */
+{
+  const emptyState = { panel: null, op: null, mark: null, step: null, topic: null, q: null, mode: null };
+
+  eq("空串解析成空状态", parseHash(""), emptyState);
+  eq("null 解析成空状态", parseHash(null), emptyState);
+  eq("非字符串解析成空状态", parseHash(42), emptyState);
+  eq("无 # 的裸串也能解", parseHash("panel=list&op=del").panel, "list");
+
+  // 随机 hash（锚点跳转、别处传来的）不能被当成状态：panel 必须在白名单里
+  eq("未知 panel 被丢弃", parseHash("#panel=evil").panel, null);
+  eq("普通锚点不产生状态", parseHash("#section-3"), emptyState);
+  ok("PANELS 里的每个都能解析出来", PANELS.every((p) => parseHash("#panel=" + p).panel === p));
+
+  eq("step 非数字丢弃", parseHash("#step=abc").step, null);
+  eq("step 负数丢弃", parseHash("#step=-3").step, null);
+  eq("step 0 保留（0 是合法步骤）", parseHash("#step=0").step, 0);
+
+  // 值里出现 & = # 时必须能被原样取回，否则分享链接会被自己的分隔符截断
+  const tricky = "a&b=c";
+  eq("含 & = 的值往返无损", parseHash("#q=" + encodeURIComponent(tricky)).q, tricky);
+  eq("空状态编成空字符串", buildHash({}), "");
+  eq("null 编成空字符串", buildHash(null), "");
+  eq("buildHash → parseHash 往返一致",
+    parseHash("#" + buildHash({ panel: "list", op: "del", mark: "dangling" })),
+    { panel: "list", op: "del", mark: "dangling", step: null, topic: null, q: null, mode: null });
+
+  // 键序固定：同一状态永远得到同一字符串，「地址栏是否已同步」靠它判断
+  eq("键序与传入顺序无关",
+    buildHash({ q: "x", panel: "quiz", op: "y" }),
+    buildHash({ op: "y", panel: "quiz", q: "x" }));
+  ok("sameState 认同一状态的不同书写", sameState("#panel=list&op=del", "#op=del&panel=list"));
+  ok("sameState 不认同不同状态", !sameState("#panel=list", "#panel=quiz"));
+
+  /* ---- mergeState：互斥字段清理 ---- */
+  const toQuiz = mergeState("#panel=list&op=del&mark=dangling&step=2", { panel: "quiz", topic: "t28" });
+  eq("去自测页时清掉 op", toQuiz.op, null);
+  eq("去自测页时清掉 mark", toQuiz.mark, null);
+  eq("去自测页时清掉 step", toQuiz.step, null);
+  eq("去自测页时保留 topic", toQuiz.topic, "t28");
+
+  const toList = mergeState("#panel=quiz&topic=t28&q=q28", { panel: "list", op: "del" });
+  eq("去链表演示页时清掉 topic", toList.topic, null);
+  eq("去链表演示页时清掉 q", toList.q, null);
+  eq("去链表演示页时清掉 mode", toList.mode, null);
+
+  const toSort = mergeState("#panel=list&op=del&step=2", { panel: "sort" });
+  eq("去别的面板时清掉 op/mark/step", [toSort.op, toSort.mark, toSort.step], [null, null, null]);
+
+  const sameList = mergeState("#panel=list&op=del&mark=dangling", { op: "rev" });
+  eq("同一页签内换操作时保留 panel", sameList.panel, "list");
+  eq("同一页签内换操作时新 op 生效", sameList.op, "rev");
+}
+
+/* ==================== 23. 「做题 ↔ 看动画」联动规则 ==================== */
+{
+  /* 与 ui/list-demo.js 的 play() 用同一组种子数据，否则落点断言测的不是同一批步骤 */
+  const seedOps = () => {
+    let l = createList();
+    let r = pushBackOp(l, 1);
+    [2, 3, 4, 5].forEach((v) => { r = pushBackOp(r.list, v); });
+    return {
+      front: pushFrontOp(r.list, 0),
+      back: pushBackOp(r.list, 6),
+      del: removeValueOp(r.list, 1),      // 删头结点：才有「改 head」那一步
+      rev: reverseOp(r.list),
+      wrong: wrongOrderOp(r.list, 9)
+    };
+  };
+  const ops = seedOps();
+
+  ok("OPS 里的操作都能真的跑出一组非空步骤",
+    OPS.every((op) => ops[op] && ops[op].steps.length > 0), OPS.join(","));
+  ok("OPS 的每个操作都有中文名（按钮文案要用）",
+    OPS.every((op) => typeof OP_LABEL[op] === "string" && OP_LABEL[op].length > 0));
+
+  /* ---- 每个 mark 都得在至少一个操作里有落点（否则是死规则） ---- */
+  const landingOf = (op, mark) => resolveStep(ops[op].steps, { mark });
+  const marksHit = {};
+  MARK_KEYS.forEach((k) => {
+    marksHit[k] = OPS.filter((op) => landingOf(op, k) !== null);
+  });
+  const deadMarks = MARK_KEYS.filter((k) => marksHit[k].length === 0);
+  eq("没有「任何操作都命中不了」的死 mark", deadMarks, []);
+
+  ok("mark 都有中文名", MARK_KEYS.every((k) => typeof markLabel(k) === "string" && markLabel(k).length > 0));
+  eq("未知 mark 的中文名是 null", markLabel("nope"), null);
+
+  const delSteps = ops.del.steps;
+
+  /*
+   * MARKS 的顺序是有意义的：resolveStep 与「把当前步写回地址栏」都取第一个命中的 mark。
+   * 必须「看快照状态」的排在「看代码文本」的之前——free 那一步的快照同时带 dangling，
+   * 若 free 在前，从 mark=dangling 进来后地址栏会被改写，分享链接的形态就悄悄变了。
+   */
+  ok("dangling（看快照）排在 free（看代码文本）之前",
+    MARK_KEYS.indexOf("dangling") < MARK_KEYS.indexOf("free"),
+    MARK_KEYS.join(" > "));
+
+  // 这个顺序的后果要能观察到：free 那一步两个 mark 都命中，取到的应是 dangling
+  const freeStep = delSteps[landingOf("del", "free")];
+  const hitOnFreeStep = MARK_KEYS.filter((k) => MARKS.find((m) => m.key === k).test(freeStep));
+  ok("free 那一步确实同时命中两个 mark（所以顺序才有影响）",
+    hitOnFreeStep.indexOf("free") !== -1 && hitOnFreeStep.indexOf("dangling") !== -1,
+    hitOnFreeStep.join(","));
+  eq("按表序取到的是更具体的 dangling", hitOnFreeStep[0], "dangling");
+
+  /* ---- resolveStep 的三种输入语义 ---- */
+  eq("显式 step 生效", resolveStep(delSteps, { step: 2 }), 2);
+  eq("step 越界夹到末尾而不是返回 null",
+    resolveStep(delSteps, { step: 999 }), delSteps.length - 1);
+  eq("step 负数当成没给（回落到开头）", resolveStep(delSteps, { step: -1 }), 0);
+  eq("不给任何目标时落在开头（不是 null）", resolveStep(delSteps, {}), 0);
+  eq("target 为 undefined 时落在开头", resolveStep(delSteps, undefined), 0);
+  eq("step 优先于 mark", resolveStep(delSteps, { step: 3, mark: "dangling" }), 3);
+  eq("未知 mark 返回 null（链接指向了不存在的落点，必须让调用方知道）",
+    resolveStep(delSteps, { mark: "不存在" }), null);
+  eq("空步骤返回 null", resolveStep([], { mark: "dangling" }), null);
+  eq("非数组步骤返回 null", resolveStep(null, { mark: "dangling" }), null);
+
+  const danglingAt = landingOf("del", "dangling");
+  ok("悬空落点那一步的快照里真有 dangling",
+    !!(delSteps[danglingAt] && delSteps[danglingAt].snap && delSteps[danglingAt].snap.dangling), String(danglingAt));
+
+  /*
+   * self-loop 的回归断言：这一条曾经写错过——用文本正则匹配 p->next = head 时，
+   * 头插的「正确那一步」（把原链接到新结点后面）也会命中，代码一样而语义相反。
+   * 所以必须断言：它只在反例里命中，在任何正确操作里都不命中。
+   */
+  eq("self-loop 只在反例操作里命中", marksHit["self-loop"], ["wrong"]);
+  ok("正确操作的每一步都不被判成自环",
+    ["front", "back", "del", "rev"].every((op) => ops[op].steps.every((s) => {
+      if (!s.snap || s.snap.head === null || s.snap.head === undefined) return true;
+      const head = s.snap.nodes.find((n) => n.id === s.snap.head);
+      return !(head && head.next === head.id);
+    })));
+
+  /* ---- 动画 → 题：每一步都得有可练的题，不能出现「空按钮的步骤」 ---- */
+  const stepsWithoutTopic = [];
+  OPS.forEach((op) => {
+    ops[op].steps.forEach((s, i) => {
+      if (!topicForAnim(op, i, ops[op].steps)) stepsWithoutTopic.push(op + "@" + i);
+    });
+  });
+  eq("每个操作的每一步都能推荐出一道可练的题", stepsWithoutTopic, []);
+
+  /* ---- 同一步不同 mark 时推的题必须不同（这正是「不再猜」的意思） ---- */
+  const delDangling = topicForAnim("del", landingOf("del", "dangling"), delSteps);
+  const delHead = topicForAnim("del", landingOf("del", "head-delete"), delSteps);
+  eq("停在悬空那一步推的是「free 不置空」的题", delDangling.topic, "t28");
+  eq("停在改 head 那一步推的是「删除头结点」的题", delHead.topic, "t32");
+  ok("同一个删除动画的两个落点推的题不一样", delDangling.topic !== delHead.topic);
+  eq("未知 op 不推题", topicForAnim("nope", 0, delSteps), null);
+
+  /* ---- 题 → 动画：映射必须闭环，落点必须真实存在 ---- */
+  const bankTopics = bank.topics.map((t) => t.id);
+  const mappedTopics = bankTopics.filter((id) => animForTopic(id) !== null);
+  ok("有映射的知识点不止一个（否则这个功能等于没有）", mappedTopics.length >= 5, String(mappedTopics.length));
+
+  const badLanding = [];
+  mappedTopics.forEach((id) => {
+    const a = animForTopic(id);
+    if (OPS.indexOf(a.op) === -1) { badLanding.push(id + ":op=" + a.op); return; }
+    const idx = resolveStep(ops[a.op].steps, { mark: a.mark, step: a.step });
+    if (idx === null) badLanding.push(id + ":" + a.op + "/" + a.mark);
+  });
+  eq("每个映射都能在真实步骤里落到某一步（链接不会指向不存在的步骤）", badLanding, []);
+
+  // 每个映射都得至少有一道对应的题，否则「去练一道」点过去是空的
+  const noQuestion = mappedTopics.filter((id) => !bank.questions.some((q) => q.topic === id));
+  eq("有动画映射的知识点都得有题（否则点过去是空页）", noQuestion, []);
+
+  eq("空 topic 返回 null", animForTopic(""), null);
+  eq("null topic 返回 null", animForTopic(null), null);
+
+  const a28 = animForTopic("t28");
+  ok("动画按钮文案里带上了操作名", a28.label.indexOf(OP_LABEL["del"]) !== -1, a28.label);
+  ok("带 mark 的文案里也说明了看的是哪一步",
+    a28.label.indexOf(markLabel("dangling")) !== -1, a28.label);
+
+  /* ---- animStateForTopic / quizStateForTopic 产出的状态可直接进地址栏 ---- */
+  const as = animStateForTopic("t28");
+  eq("animStateForTopic 产出 list 面板", as.state.panel, "list");
+  eq("animStateForTopic 的 op 是合法操作", OPS.indexOf(as.state.op) !== -1, true);
+  /*
+   * 往返比较用 buildHash 归一化后再比，不直接 deepEqual：
+   * as.state 只带它关心的三个字段，而 parseHash 会补齐成七个（缺的都是 null），
+   * 直接比形状必然不等——比的是「编进地址栏再读回来是否等价」，这才是要保证的事。
+   */
+  eq("它能往返解析回同一状态",
+    buildHash(parseHash("#" + buildHash(as.state))), buildHash(as.state));
+  eq("没有映射时 animStateForTopic 返回 null", animStateForTopic("t01"), null);
+
+  const qs = quizStateForTopic("t28");
+  eq("quizStateForTopic 产出 quiz 面板", qs.panel, "quiz");
+  eq("quizStateForTopic 带 topic", qs.topic, "t28");
+  /*
+   * mode 必须是 topic 而不是 chapter：写成 chapter 会让自测页按整章抽题，
+   * 带出一堆无关的题，这个链接就白做了。这条断言就是在盯住这个区别。
+   */
+  eq("quizStateForTopic 的 mode 是 topic（不是 chapter）", qs.mode, "topic");
+  eq("quizStateForTopic 的 topic 存在于题库", bankTopics.indexOf(qs.topic) !== -1, true);
+  eq("没有 topic 时 quizStateForTopic 返回 null", quizStateForTopic(""), null);
+}
+
+/* ==================== 24. topic 模式抽题（联动入口用） ==================== */
+{
+  const rng = () => 0.5;
+  const t28 = pickQuestions("topic", { topic: "t28" }, { bank, wrong: [], rng });
+  eq("topic 模式抽到这个知识点的题", t28.list.length, bank.questions.filter((q) => q.topic === "t28").length);
+  ok("抽出来的每道题都属于该知识点", t28.list.every((q) => q.topic === "t28"));
+  ok("抽出来的题都在题库里", t28.list.every((q) => bank.questions.some((b) => b.id === q.id)));
+
+  // 顺序稳定：同一个链接要能落到同一道题（分享、E2E 都依赖这一点）
+  const again = pickQuestions("topic", { topic: "t28" }, { bank, wrong: [], rng: () => 0.9 });
+  eq("换一个随机源也不改顺序（topic 模式不洗牌）",
+    again.list.map((q) => q.id), t28.list.map((q) => q.id));
+
+  const none = pickQuestions("topic", { topic: "不存在" }, { bank, wrong: [], rng });
+  eq("未知知识点给 0 题", none.list.length, 0);
+  ok("未知知识点的提示说清了「没有题目」", none.meta.hint.indexOf("没有题目") !== -1, none.meta.hint);
+
+  const noTopic = pickQuestions("topic", {}, { bank, wrong: [], rng });
+  eq("没给 topic 时给 0 题（不会误抽全书）", noTopic.list.length, 0);
+
+  // 与 chapter 模式的区别：chapter 会把整章的题都带出来（用 t28 真正所在的章节比）
+  const t28Chapter = bank.topics.find((t) => t.id === "t28").chapter;
+  const ch = pickQuestions("chapter", { chapter: t28Chapter }, { bank, wrong: [], rng });
+  ok("chapter 模式确实会带出多于单个知识点的题",
+    ch.list.length > t28.list.length, ch.list.length + " vs " + t28.list.length);
+  ok("chapter 模式抽出的题包含该知识点那道",
+    ch.list.some((q) => q.topic === "t28"), t28Chapter);
+
+  ok("topicName 能查到知识点名", topicName(bank, "t28").length > 0);
+  eq("未知 topic 的名字退回原 id", topicName(bank, "nope"), "nope");
+  eq("空 topic 的名字是空串", topicName(bank, ""), "");
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

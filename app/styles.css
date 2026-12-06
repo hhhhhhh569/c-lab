@@ -795,6 +795,33 @@
   .cline.extra .cln { color: var(--err); font-weight: 600; }
   .ok-txt { color: var(--ok); }
   .bad-txt { color: var(--err); }
+  /* ---------- 「做题 ↔ 看动画」联动入口 ---------- */
+  /*
+   * anim-link 默认隐藏、答错时才 .show（与 .explain 同一套机制）；
+   * link-bar 由 list-demo 控制 display，所以这里只给布局。
+   */
+  .anim-link {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed #232b38;
+  }
+  .anim-link.show { display: flex; }
+  .link-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed #232b38;
+  }
+  .link-btn { padding: 6px 14px; font-size: 12.5px; }
+  .link-note { color: var(--muted); font-size: 12px; line-height: 1.7; }
+
   .opt.kb-sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   /* ---------- 今日复习（间隔重复入口） ---------- */

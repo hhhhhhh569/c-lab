@@ -33,6 +33,11 @@ export function initSortPanel() {
 
   function stopTimer() {
     if (state.timer !== null) { clearTimeout(state.timer); state.timer = null; }
+    /*
+     * 停表就顺手刷按钮。所有暂停路径（重跑、换算法、点重置）都汇到这里，
+     * 少写一处就会出现「已经停了但按钮还写着暂停」的假状态。
+     */
+    paintAutoBtn();
   }
 
   function makeValues() {
@@ -91,16 +96,31 @@ export function initSortPanel() {
   function auto() {
     const r = state.run;
     if (!r) return;
-    stopTimer();
+    /*
+     * 正在播时再点一次 = 暂停。
+     * 这个面板的帧间隔最小（60ms），没有暂停键时用户只能刷新页面才能让它停下来。
+     */
+    if (state.timer !== null) { stopTimer(); paintAutoBtn(); return; }
     if (state.at >= r.frames.length - 1) state.at = 0;
     paint();
     const tick = () => {
-      if (state.at >= r.frames.length - 1) { state.timer = null; return; }
+      if (state.at >= r.frames.length - 1) { state.timer = null; paintAutoBtn(); paint(); return; }
       state.at += 1;
       paint();
       state.timer = setTimeout(tick, 60);
     };
     state.timer = setTimeout(tick, 60);
+    paintAutoBtn();
+  }
+
+  /** 播放键的两种状态：播到末尾自己停了，按钮也必须跟着回到「自动播放」。 */
+  function paintAutoBtn() {
+    const b = $("sStepAuto");
+    if (!b) return;
+    const playing = state.timer !== null;
+    b.textContent = playing ? "暂停" : "自动播放";
+    if (playing) b.setAttribute("aria-pressed", "true");
+    else b.removeAttribute("aria-pressed");
   }
 
   function updateSizeLabel() {

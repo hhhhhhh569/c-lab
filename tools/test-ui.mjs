@@ -40,6 +40,7 @@ const IDS = {
   nodeRow: "div", listLog: "div", pushVal: "input",
   btnFront: "button", btnBack: "button", btnDel: "button", btnRev: "button", btnClear: "button",
   btnWrong: "button", memTable: "table", stepCode: "div", stepNote: "div", stepInfo: "span",
+  listLinkBar: "div",
   lStepNext: "button", lStepPrev: "button", lStepAuto: "button",
   probSelect: "select", probA: "input", probB: "input", probN: "input",
   probRun: "button", probNodes: "div", probCode: "div", probNote: "div",
@@ -105,7 +106,10 @@ initReference();
 /* ==================== 2. 链表演示（单步 + 虚拟内存 + 三个题型） ==================== */
 {
   const { initListDemo } = await import("../app/ui/list-demo.js");
-  initListDemo();
+  const listHooks = { gotoTopic: [] };
+  const listDemo = initListDemo({
+    gotoQuizTopic: (t) => listHooks.gotoTopic.push(t)
+  });
 
   eq("初始为空链表提示", byClass($("nodeRow"), "empty-note").length, 1);
   eq("初始内存表为空", $("memTable").children.length, 0);
@@ -175,6 +179,53 @@ initReference();
   $("btnClear").click();
   eq("清空后回到空链表", byClass($("nodeRow"), "empty-note").length, 1);
   eq("清空后内存表也空", $("memTable").children.length, 0);
+  eq("清空后不再显示「练一道相关的题」", $("listLinkBar").children.length, 0);
+
+  /* ---------- 动画 → 题：「练一道相关的题」 ---------- */
+  /*
+   * play() 是 hash 深链与「看这一步的动画」按钮的共同入口，
+   * 这里直接调它（而不是点按钮）来验证落点与推荐题目。
+   */
+  const played = listDemo.play("del", { mark: "dangling" });
+  ok("play(del, dangling) 返回了实际落点", typeof played.idx === "number", JSON.stringify(played));
+  eq("play 之后停在该 mark 那一步上", listDemo.at, played.idx);
+  eq("落点那一步的信息栏说的是这一步",
+    $("stepInfo").textContent, "第 " + (played.idx + 1) + " / " + listDemo.steps.length + " 步");
+  ok("悬空那一步的讲解里提到悬空/dangling",
+    $("stepNote").innerHTML.indexOf("悬空") !== -1 || $("stepNote").innerHTML.indexOf("dangling") !== -1,
+    $("stepNote").innerHTML.slice(0, 60));
+
+  listHooks.gotoTopic.length = 0;
+  const linkBtns = () => $("listLinkBar").children.filter((c) => c.tagName === "BUTTON");
+  eq("悬空那一步出现一个「练一道相关的题」按钮", linkBtns().length, 1);
+  const danglingLabel = linkBtns()[0].textContent;
+  ok("按钮文案里带知识点相关字样", danglingLabel.indexOf("练一道") !== -1, danglingLabel);
+
+  // 点了要跳到「free 不置空」那个知识点，而不是别的
+  linkBtns()[0].click();
+  eq("点按钮把知识点交给跳转钩子", listHooks.gotoTopic, ["t28"]);
+
+  // 同一个删除动画，停在「改 head」那一步推的题必须不同
+  const playedHead = listDemo.play("del", { mark: "head-delete" });
+  eq("play(del, head-delete) 停在改 head 那一步", listDemo.at, playedHead.idx);
+  eq("改 head 那一步也只有一个按钮", linkBtns().length, 1);
+  listHooks.gotoTopic.length = 0;
+  linkBtns()[0].click();
+  eq("改 head 那一步推的是「删除头结点」知识点", listHooks.gotoTopic, ["t32"]);
+
+  // 没给 hooks 时不能崩（测试里 initQuiz 就是不带 hooks 跑的）
+  const noHooksDemo = initListDemo();
+  const r = noHooksDemo.play("del", { mark: "dangling" });
+  ok("不给钩子时 play 仍能定位且不抛异常", typeof r.idx === "number");
+  ok("不给钩子时步骤照常渲染", $("stepCode").textContent.length > 0);
+
+  // 非法 op / 找不到的 mark 不能崩，也不能把页面搞坏
+  const bad = listDemo.play("nope", {});
+  eq("未知 op 返回 null 落点", bad.idx, null);
+  const badMark = listDemo.play("del", { mark: "不存在" });
+  eq("未知 mark 返回 null 落点（不静默跳到别的步）", badMark.idx, null);
+
+  $("btnClear").click();
 
   /* ---------- 三个题型 ---------- */
   // 判环
@@ -1043,6 +1094,238 @@ initReference();
   $("qDue").click();
   eq("点今日复习后下拉框切到 due", $("modeSelect").value, "due");
   eq("点今日复习后抽到到期题", boxesOf().length, 1);
+}
+
+/* ==================== 14. 做题 → 看动画（答错时的动画按钮 + 按知识点练） ==================== */
+{
+  const { initQuiz } = await import("../app/ui/quiz.js");
+  const { createProgress } = await import("../app/core/progress.js");
+  const { animForTopic } = await import("../app/core/link.js");
+
+  globalThis.window.localStorage = makeStorage();
+  const progress = createProgress(bank, globalThis.window.localStorage);
+  $("panel-quiz").classList.remove("hidden");
+
+  const sent = [];
+  const quiz = initQuiz(bank, progress, () => {}, {
+    gotoAnim: (t) => sent.push(t)
+  });
+
+  const boxesOf = () => byClass($("quizList"), "qbox");
+  /*
+   * 用 classList.contains 而不是 className === "anim-link"：
+   * 加上 .show 之后 className 就变成 "anim-link show"，按全等匹配会突然找不到——
+   * 那会让「答错后按钮出现」这类断言在正确实现上假红。
+   */
+  const animBarOf = (box) => box.children.filter((c) => c.classList && c.classList.contains("anim-link"))[0];
+  /*
+   * 注意返回值：容器不存在时返回 null，容器在但没有按钮时是 undefined（空数组取 [0]）。
+   * 断言一律用 `!animBtnOf(...)` 而不是 `=== null`——后者会把「确实没按钮」误判成失败。
+   */
+  const animBtnOf = (box) => {
+    const bar = animBarOf(box);
+    return bar ? bar.children.filter((c) => c.tagName === "BUTTON")[0] : null;
+  };
+  const optsOf = (box) => box.all().filter((e) => e.classList.contains("opt"));
+  const boxOfQ = (qid) => {
+    const i = quiz.questionsInSet().indexOf(qid);
+    return boxesOf()[i] || null;
+  };
+
+  /* ---- 答错时动画按钮出现，并跳到对应知识点 ---- */
+  progress.setState({ wrong: [], mastered: [], srs: {} });
+  // t28 有动画映射（free 不置空 → 删除时的悬空那一步）
+  quiz.filterTopic("t28");
+  eq("按知识点练只抽该知识点的题", quiz.topicFilter(), "t28");
+  eq("题数与该知识点的题数一致", boxesOf().length,
+    bank.questions.filter((q) => q.topic === "t28").length);
+  ok("提示语说明是「只练某个知识点」",
+    $("modeHint").textContent.indexOf("只练") !== -1, $("modeHint").textContent);
+
+  const q28 = bank.questions.filter((q) => q.topic === "t28")[0];
+  const box = boxOfQ(q28.id);
+  ok("抽题集里能找到该知识点的题", !!box);
+
+  const bar = animBarOf(box);
+  ok("每个题框里都插入了动画按钮容器（不插入就永远显示不出来）", !!bar);
+  ok("答之前动画按钮是隐藏的（不常驻）", !bar.classList.contains("show"));
+  const ab = animBtnOf(box);
+  ok("有映射的知识点生成了「看这一步的动画」按钮", !!ab, ab ? ab.textContent : "(无)");
+  ok("按钮文案里带操作名", ab && ab.textContent.indexOf("动画") !== -1, ab ? ab.textContent : "");
+
+  // 答错 → 出现
+  optsOf(box)[(q28.answer + 1) % 4].click();
+  ok("答错后动画按钮出现", bar.classList.contains("show"));
+  sent.length = 0;
+  animBtnOf(box).click();
+  eq("点动画按钮把知识点交给跳转钩子", sent, ["t28"]);
+
+  /* ---- 答对时不出现（不需要补这一步） ---- */
+  /*
+   * 用「全部题目」模式，题集里每一道都在，才能稳定挑到一道**有动画映射**的题。
+   * 先前用 startQuiz() 的随机 10 题，题目可能根本不在这一组里，
+   * indexOf 返回 -1 后就取到 undefined，断言会以 TypeError 而不是「真的不显示」失败。
+   */
+  $("modeSelect").value = "all";
+  $("modeSelect").dispatch("change");
+  const boxesAll = boxesOf();
+  eq("全部题目模式渲染出所有题", boxesAll.length, bank.questions.length);
+
+  const hasAnimId = bank.questions.filter((q) => animForTopic(q.topic) !== null).map((q) => q.id);
+  ok("题库里确实有带动画映射的题（否则这条等于没测）", hasAnimId.length > 0);
+  const idxAnim = quiz.questionsInSet().indexOf(hasAnimId[0]);
+  const boxA = boxesAll[idxAnim];
+  const barA = animBarOf(boxA);
+  const qA = bank.questions.find((q) => q.id === hasAnimId[0]);
+  ok("挑到的题带映射且有按钮", animBtnOf(boxA) !== null, hasAnimId[0]);
+  optsOf(boxA)[qA.answer].click(); // 答对
+  ok("答对后动画按钮不出现", !barA.classList.contains("show"));
+  ok("答对后解析仍然展开（按钮不出现不代表解析不给）",
+    boxA.children.some((c) => c.classList.contains("explain") && c.classList.contains("show")));
+
+  /* ---- 没有动画映射的知识点：容器在，但不该硬造按钮 ---- */
+  // t01 没有映射（程序设计的基本概念，没有对应动画）；这条断言刻意用一个真实存在的无映射知识点
+  const noAnimTopic = bank.topics.find((t) => t.id === "t01");
+  ok("测试前提：t01 确实没有动画映射（否则下面两条等于没测）",
+    !!noAnimTopic && animForTopic("t01") === null);
+  if (noAnimTopic) {
+    quiz.filterTopic("t01");
+    const b1 = boxesOf()[0];
+    ok("t01 有题可抽（否则测的是空集）", !!b1);
+    if (b1) {
+      const bar1 = animBarOf(b1);
+      ok("每个题框都插入了容器（哪怕是没按钮的那种）", !!bar1);
+      optsOf(b1)[(bank.questions.find((q) => q.topic === "t01").answer + 1) % 4].click();
+      ok("没有对应动画时不给按钮（硬凑比不给更糟）", !animBtnOf(b1),
+        animBtnOf(b1) ? animBtnOf(b1).textContent : "(无按钮)");
+      ok("答错也不会因为没按钮而误显示空容器", !bar1.classList.contains("show"));
+    }
+  }
+
+  /* ---- 用户手动改下拉框必须清掉「按知识点」的强制模式 ---- */
+  quiz.filterTopic("t28");
+  eq("强制模式生效中", quiz.currentMode(), "topic");
+  $("modeSelect").value = "all";
+  $("modeSelect").dispatch("change");
+  eq("用户动下拉框后强制模式被清掉", quiz.currentMode(), "all");
+  eq("知识点过滤也一起清掉", quiz.topicFilter(), null);
+  eq("抽题真的换成了全部题目", boxesOf().length, bank.questions.length);
+
+  /* ---- 深链带 q= 时要把那道题定位出来 ---- */
+  quiz.filterTopic("t28");
+  const fid = quiz.focusQuestion(q28.id);
+  eq("focusQuestion 找到并返回了题号", fid, q28.id);
+  ok("被定位的题被标了 focused",
+    boxesOf().some((b) => b.classList.contains("focused")));
+  eq("找不到的题号返回 null 而不是崩", quiz.focusQuestion("不存在的题"), null);
+  eq("空题号返回 null", quiz.focusQuestion(""), null);
+
+  /* ---- 同一个知识点反复进：题目顺序要稳定（链接才可复现） ---- */
+  quiz.filterTopic("t28");
+  const first = boxesOf().map((b) => b.getAttribute("data-qi"));
+  quiz.filterTopic("t28");
+  const second = boxesOf().map((b) => b.getAttribute("data-qi"));
+  eq("同一个知识点两次进入的题集一致", second, first);
+
+  /* ---- 空知识点：不能崩，要有说明 ---- */
+  quiz.filterTopic("不存在的知识点");
+  eq("未知知识点抽到 0 题（不崩）", boxesOf().length, 0);
+  const hintBefore = $("modeHint").textContent;
+  ok("未知知识点给出了说明（不是静默空白）", hintBefore.length > 0, hintBefore);
+  ok("说明里提到「没有题目」", hintBefore.indexOf("没有题目") !== -1, hintBefore);
+}
+
+/* ==================== 15. 自动播放的暂停键 + a11y 属性 ==================== */
+{
+  /*
+   * 自动播放必须有暂停键：240 帧的排序动画（60ms/帧 = 十几秒）和长遍历
+   * 之前只能靠刷新页面停下来。这条测的是「按钮状态与播放器真实状态一致」——
+   * 播到末尾播放器会自己停，按钮若不变回「自动播放」，用户再点一下会以为是要暂停。
+   */
+  const assertIdle = (id, name) => {
+    eq(name + " 初始是「自动播放」", $(id).textContent, "自动播放");
+  };
+  const assertPlaying = (id, name) => {
+    eq(name + " 播放中显示「暂停」", $(id).textContent, "暂停");
+    eq(name + " 播放中带 aria-pressed", $(id).getAttribute("aria-pressed"), "true");
+  };
+  const assertPaused = (id, name) => {
+    eq(name + " 暂停后回到「自动播放」", $(id).textContent, "自动播放");
+    eq(name + " 暂停后 aria-pressed 被清掉", $(id).getAttribute("aria-pressed"), null);
+  };
+
+  /* ---- 排序面板 ---- */
+  assertIdle("sStepAuto", "排序");
+  $("sStepAuto").click();
+  assertPlaying("sStepAuto", "排序");
+  $("sStepAuto").click(); // 再点一次 = 暂停
+  assertPaused("sStepAuto", "排序");
+
+  // 暂停后位置不能被重置（否则「看一半暂停」等于「重头再看」）
+  const atAfterPause = $("sortStepInfo").textContent;
+  $("sStepNext").click();
+  ok("暂停后单步仍能前进（说明状态没被丢掉）", $("sortStepInfo").textContent !== atAfterPause,
+    atAfterPause + " -> " + $("sortStepInfo").textContent);
+
+  // 换算法/换数据这些旁路也必须把按钮复位（stopTimer 里统一刷）
+  $("sStepAuto").click();
+  assertPlaying("sStepAuto", "排序");
+  $("sortNew").click();
+  assertPaused("sStepAuto", "排序（换一组数据后）");
+
+  /* ---- 树面板 ---- */
+  assertIdle("tStepAuto", "遍历");
+  $("tStepAuto").click();
+  assertPlaying("tStepAuto", "遍历");
+  $("tStepAuto").click();
+  assertPaused("tStepAuto", "遍历");
+  // 换遍历方式也要复位
+  $("tStepAuto").click();
+  $("treeOrder").value = "level";
+  $("treeOrder").dispatch("change");
+  assertPaused("tStepAuto", "遍历（换方式后）");
+
+  /* ---- 链表播放器共用同一套逻辑 ---- */
+  {
+    const { initListDemo } = await import("../app/ui/list-demo.js");
+    const demo = initListDemo();
+    demo.play("rev", {});           // 反转步数最多，暂停才有意义
+    assertIdle("lStepAuto", "链表");
+    $("lStepAuto").click();
+    assertPlaying("lStepAuto", "链表");
+    $("lStepAuto").click();
+    assertPaused("lStepAuto", "链表");
+    // 同样：暂停不清位置
+    const before = $("stepInfo").textContent;
+    $("lStepNext").click();
+    ok("链表暂停后单步仍能前进", $("stepInfo").textContent !== before, before + " -> " + $("stepInfo").textContent);
+  }
+
+  /* ---- a11y：表格语义与图形元素的文字替代 ---- */
+  const memTable = $("memTable");
+  ok("内存表有 aria-label（否则读屏只念“表格”）",
+    !!memTable.getAttribute("aria-label"), String(memTable.getAttribute("aria-label")));
+  const ths = memTable.all().filter((e) => e.tagName === "TH");
+  ok("内存表有表头格", ths.length === 4, String(ths.length));
+  ok("每个表头格都带 scope=col（读屏才知道“占用”属于哪一列）",
+    ths.length > 0 && ths.every((t) => t.getAttribute("scope") === "col"),
+    JSON.stringify(ths.map((t) => t.getAttribute("scope"))));
+
+  ok("单步控制条是 button（键盘可达）",
+    ["lStepPrev", "lStepNext", "tStepPrev", "tStepNext", "sStepPrev", "sStepNext"]
+      .every((id) => $(id).tagName === "BUTTON"), "");
+  /*
+   * 柱状图与树画布的 role/aria-label 写在 index.html 里，是静态标记，
+   * DOM 桩按 id 造元素、不解析 HTML，所以在这里断言它们等于自欺欺人——
+   * 那两条放在真实浏览器 E2E 里查（那边读的是真标记）。
+   */
+
+  /* ---- 暂停键本身不能因为反复点击而错乱 ---- */
+  $("tStepAuto").click();
+  $("tStepAuto").click();
+  $("tStepAuto").click();
+  $("tStepAuto").click();
+  assertPaused("tStepAuto", "连点四次后");
 }
 
 dom.restore();
