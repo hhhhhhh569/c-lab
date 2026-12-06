@@ -59,6 +59,13 @@ echo "===== node:test 单测（纯函数边界） ====="
 if node --test tools/unit/*.test.mjs; then echo "[OK] node:test"; else echo "[FAIL] node:test"; FAIL=1; fi
 
 echo ""
+echo "===== 汇总行校验器自身（反向用例：损坏的日志必须被拦） ====="
+# 校验器自己也要被验证：它若对什么都放行，上面那道交叉校验就成了摆设。
+# 这里构造 6 份日志（缺行 / 混入中文 / 差 1 / verdict 与退出码矛盾 / 正常），
+# 逐条确认 check-summary.mjs 的判定符合预期。
+if node tools/test-summary-gate.mjs; then echo "[OK] summary-gate"; else echo "[FAIL] summary-gate"; FAIL=1; fi
+
+echo ""
 echo "===== E2E（真实浏览器：答题 → 解析 → 刷新后进度还在） ====="
 # E2E 的输出必须**始终**回显出来（逐条用例结果 + 最后的 ALL PASS/FAILURES），
 # 不能只印一个 [OK]/[SKIP] 就走。
@@ -71,16 +78,37 @@ echo "===== E2E（真实浏览器：答题 → 解析 → 刷新后进度还在�
 # 盘符下的 Edge/Chrome，所以这一步在本机必然 SKIP；CI 侧靠 CLAB_REQUIRE_E2E=1
 # 强制真跑（此时找不到浏览器会让 e2e.mjs 自己 fail）。
 if node tools/e2e.mjs > "$ROOT/.e2e.log" 2>&1; then
-  if grep -q "^SKIP" "$ROOT/.e2e.log"; then
-    echo "[SKIP] e2e —— 未真跑（原因见下；要真跑请在 Windows 侧执行 node tools/e2e.mjs）"
-  else
-    echo "[OK] e2e"
-  fi
-  # 无论通过还是跳过，逐条结果都打出来
-  sed 's/^/       /' "$ROOT/.e2e.log"
+  E2E_EXIT=0
 else
-  echo "[FAIL] e2e"; sed 's/^/       /' "$ROOT/.e2e.log"; FAIL=1
+  E2E_EXIT=$?
 fi
+
+# 交叉校验：e2e.mjs 末尾有一行纯 ASCII 的 SUMMARY cases=.. fail=.. skip=.. gate=.. verdict=..
+# 它是「编码无关的锚点」——中文用例名在日志转码后可能全部匹配不上（U+FFFD 仍为 0，
+# 不能靠它判断），但这行全是 ASCII 数字，任何编码往返都不会失真。
+#
+# 解析走 tools/check-summary.mjs，**不在本脚本里另写一份正则**：
+# 两份实现对不上时，会出现「脚本说没问题、日志其实不可信」这类最难查的分歧。
+# 它核三件事：SUMMARY 行存在、逐字节纯 ASCII、cases 与闸门行里的断言数是同一个数、
+# verdict 与退出码不矛盾。
+if node tools/check-summary.mjs "$ROOT/.e2e.log" "$E2E_EXIT" > "$ROOT/.e2e.sum" 2>&1; then
+  if [ "$E2E_EXIT" -eq 0 ]; then
+    if grep -q "^SKIP" "$ROOT/.e2e.log"; then
+      echo "[SKIP] e2e —— 未真跑（原因见下；要真跑请在 Windows 侧执行 node tools/e2e.mjs）"
+    else
+      echo "[OK] e2e"
+    fi
+  else
+    echo "[FAIL] e2e"; FAIL=1
+  fi
+else
+  echo "[FAIL] e2e —— 汇总行交叉校验未通过："
+  sed 's/^/       /' "$ROOT/.e2e.sum"
+  FAIL=1
+fi
+rm -f "$ROOT/.e2e.sum"
+# 无论通过、失败还是跳过，逐条结果都打出来（含末尾那行 SUMMARY 锚点）
+sed 's/^/       /' "$ROOT/.e2e.log"
 rm -f "$ROOT/.e2e.log"
 
 echo ""

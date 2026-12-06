@@ -29,6 +29,7 @@ import {
   animStateForTopic, quizStateForTopic, OPS, OP_LABEL
 } from "../app/core/link.js";
 import { topicName } from "../app/core/quiz.js";
+import { formatSummary, parseSummary, findSummary, VERDICTS, SUMMARY_KEYS } from "./summary.mjs";
 
 import { PITFALLS } from "../app/data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "../app/data/reference.js";
@@ -1109,6 +1110,100 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   ok("topicName 能查到知识点名", topicName(bank, "t28").length > 0);
   eq("未知 topic 的名字退回原 id", topicName(bank, "nope"), "nope");
   eq("空 topic 的名字是空串", topicName(bank, ""), "");
+}
+
+/* ==================== 24. 纯 ASCII 汇总行（日志交叉校验的锚点） ==================== */
+{
+  /*
+   * 这一组断言的存在理由：汇总行的价值全部来自「它能扛住日志转码」和
+   * 「它和闸门是同一个数」。这两点若不锁住，它会退化成又一个可以撒谎的
+   * 汇总字样——正是当初 [OK] e2e 的问题。
+   */
+
+  /* ---- 1. 输出的每个字符都是 ASCII ---- */
+  const s1 = formatSummary({ cases: 86, fail: 0, skip: 0, gate: 70, verdict: "pass" });
+  ok("汇总行只含 ASCII（非 ASCII 会让它在转码后失真）",
+    /^[\x20-\x7e]*$/.test(s1), JSON.stringify(s1));
+  eq("汇总行格式固定", s1, "SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass");
+
+  /* ---- 2. 键序固定：同输入永远同字符串 ---- */
+  const s2 = formatSummary({ gate: 70, verdict: "pass", skip: 0, fail: 0, cases: 86 });
+  eq("键序与传入顺序无关（否则字符串比较不可靠）", s2, s1);
+
+  /* ---- 3. verdict 省略时按 fail 推导，显式值优先 ---- */
+  eq("fail>0 时省略 verdict 推出 fail",
+    formatSummary({ cases: 10, fail: 2 }), "SUMMARY cases=10 fail=2 skip=0 gate=0 verdict=fail");
+  eq("fail=0 时省略 verdict 推出 pass",
+    formatSummary({ cases: 10, fail: 0 }), "SUMMARY cases=10 fail=0 skip=0 gate=0 verdict=pass");
+  eq("显式 verdict=skip 优先于推导（跳过不能显示成 pass）",
+    formatSummary({ cases: 0, fail: 0, skip: 1, verdict: "skip" }),
+    "SUMMARY cases=0 fail=0 skip=1 gate=0 verdict=skip");
+
+  /* ---- 4. 脏输入不抛异常，且数字被归一化 ---- */
+  ok("null 入参不抛异常且给出合法行",
+    parseSummary(formatSummary(null)) !== null, formatSummary(null));
+  eq("未知 verdict 被退回推导值（拼错的 verdict 不能静默穿过）",
+    formatSummary({ cases: 1, fail: 0, verdict: "passed" }),
+    "SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass");
+  eq("负数/非数字被归零，不产出非法格式",
+    formatSummary({ cases: -3, fail: "x", skip: null }),
+    "SUMMARY cases=0 fail=0 skip=0 gate=0 verdict=pass");
+
+  /* ---- 5. 往返：生成的行必须能被自己解析回同样的数字 ---- */
+  const rt = parseSummary(s1);
+  ok("往返解析成功", rt !== null, String(s1));
+  eq("往返后 cases 一致", rt && rt.cases, 86);
+  eq("往返后 gate 一致", rt && rt.gate, 70);
+  eq("往返后 verdict 一致", rt && rt.verdict, "pass");
+
+  /* ---- 6. 解析器严格：宽松匹配会让「半个结论」冒充证据 ---- */
+  eq("多一个键不认", parseSummary("SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass extra=1"), null);
+  eq("少一个键不认", parseSummary("SUMMARY cases=1 fail=0 skip=0 verdict=pass"), null);
+  eq("键序不对不认", parseSummary("SUMMARY fail=0 cases=1 skip=0 gate=0 verdict=pass"), null);
+  eq("非 ASCII 混入不认（该行的意义就是编码无关）",
+    parseSummary("SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass 注"), null);
+  eq("verdict 拼错不认", parseSummary("SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=ok"), null);
+  eq("空串 / 非字符串不认", parseSummary(""), null);
+  eq("null 不认", parseSummary(null), null);
+  eq("普通用例行不认（不能把 OK 行误当汇总）",
+    parseSummary("OK   标题正确"), null);
+
+  /* ---- 7. findSummary：从多行日志里捞最后一条 ---- */
+  const log = [
+    "OK   标题正确",
+    "SUMMARY cases=3 fail=0 skip=0 gate=0 verdict=pass",
+    "OK   自测渲染出 10 道题",
+    "SUMMARY cases=42 fail=1 skip=0 gate=40 verdict=fail",
+    ""
+  ].join("\n");
+  const found = findSummary(log);
+  ok("能从多行日志里找到汇总行", found !== null, String(found));
+  eq("取的是最后一条（重跑两次时以最新为准）", found && found.cases, 42);
+  eq("findSummary 在无汇总行的日志上返回 null",
+    findSummary("OK   标题正确\nALL PASS"), null);
+  eq("findSummary 对非字符串返回 null", findSummary(undefined), null);
+
+  /* ---- 8. 常量本身是对外承诺 ---- */
+  eq("VERDICTS 恰好三种", VERDICTS.join(","), "pass,fail,skip");
+  eq("SUMMARY_KEYS 键序固定", SUMMARY_KEYS.join(","), "cases,fail,skip,gate");
+
+  /* ---- 9. 真实 e2e.mjs 里的汇总行与闸门是同一个数 ---- */
+  /*
+   * 读源码做静态核对：cases 必须传 ran（闸门前的快照），否则会和
+   * 「断言数 N >= M」里的 N 差 1，交叉校验时就对不上账。
+   * 这是「汇总行不能是第二个真相」的具体锁。
+   */
+  const e2eSrc = fs.readFileSync(path.join(root, "tools", "e2e.mjs"), "utf8");
+  ok("e2e.mjs 引入了共享的 formatSummary（不另写一份实现）",
+    e2eSrc.indexOf('from "./summary.mjs"') !== -1);
+  ok("summary 模块不在 app/core/ 里（否则会被算进产物指纹，改它就成了假红）",
+    !fs.existsSync(path.join(root, "app", "core", "summary.js")));
+  ok("e2e.mjs 的汇总行传 cases: ran（与闸门同一个数）",
+    /cases:\s*ran\b/.test(e2eSrc));
+  ok("e2e.mjs 在失败分支也打汇总行（否则失败时反而没有锚点）",
+    /verdict:\s*fail\s*>\s*0\s*\?\s*"fail"\s*:\s*"pass"/.test(e2eSrc));
+  ok("跳过分支也打汇总行且 verdict=skip",
+    /verdict:\s*"skip"/.test(e2eSrc));
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

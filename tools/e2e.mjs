@@ -27,6 +27,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+// 汇总行的生成/解析放在 tools/summary.mjs 里做成纯函数，理由见该文件头部：
+// 它要能在不启动浏览器的 test-core 里被断言，且格式是对外承诺的一部分。
+// 不放进 app/core/：那样会被算进「参与构建的源」，改它就误报产物指纹不一致。
+import { formatSummary } from "./summary.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -64,11 +68,18 @@ async function resolveBrowser() {
   }
 }
 
+/*
+ * 断言数下界。写在浏览器解析之前，因为「跳过」分支的汇总行也要报出真实闸门值
+ * （报 0 会让人以为没有闸门）。const 不提升，位置必须在使用点之前。
+ */
+const MIN_CASES = 70;
+
 const choice = await resolveBrowser();
 if (!choice) {
   // CLAB_REQUIRE_E2E=1 时不允许跳过（CI 里用），避免「浏览器没装好 → 静默跳过 → 假绿」
   if (process.env.CLAB_REQUIRE_E2E === "1") {
     console.log("FAIL 要求跑 E2E（CLAB_REQUIRE_E2E=1），但找不到任何可用浏览器");
+    console.log(formatSummary({ cases: 0, fail: 1, skip: 0, gate: MIN_CASES, verdict: "fail" }));
     process.exit(1);
   }
   /*
@@ -83,6 +94,10 @@ if (!choice) {
   } else {
     console.log("SKIP 找不到可用浏览器（本机 Edge/Chrome 与 playwright 自带 chromium 都没有），跳过 E2E");
   }
+  // 跳过也打汇总行，verdict=skip 与 verdict=pass 在机器读层面区分得开
+  // 跳过也打汇总行，verdict=skip 与 verdict=pass 在机器读层面区分得开。
+  // gate 报真实下界而不是 0：0 会让人以为「没有闸门」。
+  console.log(formatSummary({ cases: 0, fail: 0, skip: 1, gate: MIN_CASES, verdict: "skip" }));
   process.exit(0);
 }
 
@@ -94,7 +109,6 @@ let fail = 0;
  * 所以最后额外断言「执行的断言数不少于预期条数」。
  */
 let cases = 0;
-const MIN_CASES = 70;
 const ok = (label, cond, extra) => {
   cases++;
   if (cond) console.log("OK   " + label);
@@ -562,5 +576,21 @@ ok("断言数 " + ran + " >= " + MIN_CASES + "（防止空跑或断言被删还�
   "实际只有 " + ran + " 条");
 
 console.log(fail === 0 ? "ALL PASS" : "FAILURES: " + fail);
+/*
+ * 纯 ASCII 汇总行，放在最后一行：verify.sh 会原样回显，CI 日志里可 grep 到。
+ * 它和上面那行中文汇总**并存**而不是取代——中文给人读（"ALL PASS"），
+ * 这一行给机器读、且能扛住日志转码。
+ *
+ * cases 用 ran（闸门**之前**的快照，即实体断言条数），不含闸门自身那条元断言：
+ * 这样它和上面「断言数 N >= M」里的 N 是同一个数，交叉校验时不会差 1。
+ * gate 是闸门下界，两者一起能区分「跑够了但失败了」与「根本没跑几条」。
+ */
+console.log(formatSummary({
+  cases: ran,
+  fail: fail,
+  skip: 0,
+  gate: MIN_CASES,
+  verdict: fail > 0 ? "fail" : "pass"
+}));
 process.exit(fail === 0 ? 0 : 1);
 
