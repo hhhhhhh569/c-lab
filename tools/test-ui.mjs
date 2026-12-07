@@ -56,6 +56,7 @@ const IDS = {
   searchInput: "input", searchClear: "button", searchHits: "div",
   trapList: "div", trapFilter: "select", trapCount: "span",
   sortAlgo: "select", sortBars: "div", sortNote: "div", sortStepInfo: "span",
+  sortPseudo: "div",
   sortCmpN: "span", sortSwapN: "span", sortFrameN: "span", sortAlgoMeta: "span",
   sortSizeLabel: "span", sortNew: "button", sortSize1: "button", sortSize2: "button",
   sStepPrev: "button", sStepNext: "button", sStepAuto: "button", sStepReset: "button",
@@ -641,17 +642,42 @@ initReference();
 /* ==================== 8. 排序动画面板 ==================== */
 {
   const { initSortPanel } = await import("../app/ui/sort-panel.js");
-  const { SORT_ALGOS } = await import("../app/core/sortalgo.js");
-  const sp = initSortPanel();
+  const { SORT_ALGOS, PSEUDO_CODE, runSort } = await import("../app/core/sortalgo.js");
+  const { SORT_KEYS } = await import("../app/core/hash.js");
 
-  eq("算法下拉项数", $("sortAlgo").children.length, SORT_ALGOS.length);
+  /* 记下 sync 收到的 state，验证「写 hash 走的是注入的 sync」而不是自己改地址栏 */
+  const synced = [];
+  const sp = initSortPanel({ sync: (s) => synced.push(s) });
+
+  /* ---- 本轮只做三个 O(n²) 算法 ---- */
+  eq("算法下拉只列三个 O(n²) 算法", $("sortAlgo").children.length, 3);
+  eq("下拉项恰好是 SORT_KEYS 里的三个", $("sortAlgo").children.map((c) => c.value),
+    SORT_KEYS.slice());
+  ok("六算法表里其余三个没进下拉",
+    SORT_ALGOS.filter((a) => SORT_KEYS.indexOf(a.key) === -1)
+      .every((a) => $("sortAlgo").children.map((c) => c.value).indexOf(a.key) === -1));
+
   ok("初始就画出了柱子", byClass($("sortBars"), "bar").length > 0);
   eq("柱子数与数据量一致", byClass($("sortBars"), "bar").length, sp.state.n);
   ok("帧数 > 1（真的录了过程）", Number($("sortFrameN").textContent) > 1,
     $("sortFrameN").textContent);
   ok("算法元信息含复杂度", $("sortAlgoMeta").textContent.indexOf("O(") !== -1);
 
+  /* ---- 伪代码：渲染出来 + 有且只有一行高亮 ---- */
+  const pseudoLines = byClass($("sortPseudo"), "pseudo-line");
+  eq("伪代码行数 == PSEUDO_CODE 里对应算法的行数", pseudoLines.length, PSEUDO_CODE.bubble.length);
+  eq("第一步（初始帧）没有高亮行（line=0）", pseudoLines.filter((e) => e.classList.contains("cur")).length, 0);
+
+  // 单步到第一个 compare 帧：应有一行被高亮，且是 line=3
+  let guard = 0;
+  while (guard++ < 10 && Number($("sortCmpN").textContent) === 0) $("sStepNext").click();
+  const cur = byClass($("sortPseudo"), "pseudo-line").filter((e) => e.classList.contains("cur"));
+  eq("比较帧上有且只有一行高亮", cur.length, 1);
+  eq("冒泡的比较对应伪代码第 3 行", cur[0] && cur[0].getAttribute("data-line"), "3");
+  eq("高亮行带 aria-current", cur[0] && cur[0].getAttribute("aria-current"), "step");
+
   // 单步：比较计数应随帧推进而不减
+  $("sStepReset").click();
   const c0 = Number($("sortCmpN").textContent);
   $("sStepNext").click();
   const c1 = Number($("sortCmpN").textContent);
@@ -659,12 +685,53 @@ initReference();
   $("sStepReset").click();
   eq("回到开头后比较次数归 0", Number($("sortCmpN").textContent), 0);
 
+  /* ---- 单步会把「算法 + 步骤号」交给注入的 sync ---- */
+  synced.length = 0;
+  $("sStepNext").click();
+  ok("单步后调了 sync", synced.length >= 1, String(synced.length));
+  const lastSync = synced[synced.length - 1];
+  eq("sync 的 panel 是 sort", lastSync.panel, "sort");
+  eq("sync 的算法是当前选中的", lastSync.sort, sp.algo);
+  eq("sync 的步骤号与内部状态一致", lastSync.sstep, sp.step);
+  ok("sync 的字段名全部在 hash schema 里（没有拼错）",
+    (await import("../app/core/hash.js")).stateRoundTrip(lastSync).ok,
+    JSON.stringify((await import("../app/core/hash.js")).stateRoundTrip(lastSync)));
+
   // 换算法：柱子数不变、仍是同一组数据
+  synced.length = 0;
   const before = byClass($("sortBars"), "bar").length;
-  $("sortAlgo").value = "quick";
+  $("sortAlgo").value = "insertion";
   $("sortAlgo").dispatch("change");
   eq("换算法后柱子数不变", byClass($("sortBars"), "bar").length, before);
   ok("换算法后仍能单步", Number($("sortFrameN").textContent) > 1);
+  ok("换算法后 sync 把步号重置为 0",
+    synced.length > 0 && synced[synced.length - 1].sstep === 0, JSON.stringify(synced));
+  /* 换算法后伪代码也跟着换：行数应与新算法一致（三个算法行数都是 5，靠首行文案区分） */
+  eq("换算法后伪代码首行换成插入排序的",
+    byClass($("sortPseudo"), "pseudo-line")[0].textContent, PSEUDO_CODE.insertion[0]);
+
+  /* ---- setAlgo：router 复原用 ---- */
+  eq("setAlgo 已知算法返回 true", sp.setAlgo("selection", 5), true);
+  eq("setAlgo 把算法切了过去", sp.algo, "selection");
+  eq("setAlgo 复原了步骤号", sp.step, 5);
+  eq("setAlgo 拒绝未知算法", sp.setAlgo("quick", 0), false);
+  eq("拒绝后算法没被改", sp.algo, "selection");
+  sp.setAlgo("selection", 99999);
+  eq("越界步号被夹到最后一帧", sp.step, sp.frames - 1);
+  sp.setAlgo("bubble", 0);
+  eq("显式给 0 步落在开头", sp.step, 0);
+
+  /* ---- 三个算法在真实帧数据上的计数，与 core 同口径 ---- */
+  for (const key of SORT_KEYS) {
+    sp.setAlgo(key, 0);
+    const r = runSort(key, sp.state.values);
+    eq("[" + key + "] 界面显示的帧数 = core 算出的帧数",
+      Number($("sortFrameN").textContent), r.frames.length);
+    // 跳到最后一帧，比较/交换计数应与 core 完全一致
+    sp.setAlgo(key, r.frames.length - 1);
+    eq("[" + key + "] 末帧比较次数 = core", Number($("sortCmpN").textContent), r.compares);
+    eq("[" + key + "] 末帧交换+写入 = core", Number($("sortSwapN").textContent), r.swaps + r.writes);
+  }
 
   // 数据量加减
   const n1 = sp.state.n;
@@ -673,17 +740,19 @@ initReference();
   $("sortSize1").click();
   eq("减数据量后回到原值", sp.state.n, n1);
 
-  // 六个算法对比：表头 5 列，行数 = 算法数
+  // 三个算法对比：表头 5 列，行数 = 本轮三个算法
   $("sortBenchN").value = "40";
   $("sortBenchRun").click();
   const bench = $("sortBench").children[0];
   const bs = tableShape(bench);
   eq("对比表表头 5 列", bs.headers, 5);
-  eq("对比表行数 = 六个算法", bs.rows.length, SORT_ALGOS.length);
+  eq("对比表行数 = 三个算法", bs.rows.length, 3);
   ok("对比表每行格数 == 表头", bs.rows.every((n) => n === bs.headers), JSON.stringify(bs.rows));
   eq("对比表里稳定标注数", bench.all().filter((e) => e.className === "stable").length,
-    SORT_ALGOS.filter((a) => a.stable).length);
+    SORT_ALGOS.filter((a) => a.stable && SORT_KEYS.indexOf(a.key) !== -1).length);
   ok("对比表给出结论", $("sortBench").innerHTML.indexOf("比较最少的是") !== -1);
+  ok("对比表说明了选择的比较次数恒为 n(n-1)/2",
+    $("sortBench").innerHTML.indexOf("n(n-1)/2") !== -1);
 }
 
 /* ==================== 9. 树遍历面板 ==================== */

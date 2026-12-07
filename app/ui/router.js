@@ -86,6 +86,14 @@ export function initRouter(hooks, win) {
       hk.list.play(s.op, { mark: s.mark, step: s.step });
     }
 
+    /*
+     * 排序页：算法与步骤号都能从 hash 复原。
+     * 只给了算法（没给 sstep）时落到第 0 帧；sstep 越界由 setAlgo 夹住。
+     */
+    if (s.panel === "sort" && hk.sort && hk.sort.setAlgo) {
+      hk.sort.setAlgo(s.sort || "bubble", typeof s.sstep === "number" ? s.sstep : 0);
+    }
+
     // kmp 与 codes 的形态都只有「一个值」，不必先清后设
     if (s.panel === "kmp" && s.kmp && hk.kmp && hk.kmp.load) hk.kmp.load(s.kmp);
     if (s.panel === "codes" && typeof s.code === "number" && hk.code && hk.code.show) {
@@ -146,7 +154,7 @@ export function initRouter(hooks, win) {
   function start() {
     const s = current();
     if (s.panel || s.op || s.topic || s.q || s.retry || s.mode || s.kmp ||
-        typeof s.code === "number") {
+        s.sort || typeof s.code === "number" || typeof s.sstep === "number") {
       appliedHash = buildHash(s);
       applyState(s);
     }

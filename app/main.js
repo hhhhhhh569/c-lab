@@ -58,7 +58,7 @@ const listDemo = initListDemo({ navigate, sync: syncHash });
 const kmp = initKmp();
 const codePanel = initCodePanel(CODE_FILES);
 const traps = initTraps();
-const sortPanel = initSortPanel();
+const sortPanel = initSortPanel({ sync: syncHash });
 const treePanel = initTreePanel();
 
 /* ---------- 进度 + 自测 ---------- */
@@ -102,6 +102,7 @@ router = initRouter({
     play: (op, target) => listDemo.play(op, target)
   },
   kmp: { load: (s) => { kmp.load(s); kmp.runCompare(); } },
+  sort: { setAlgo: (k, st) => sortPanel.setAlgo(k, st) },
   code: { show: (i) => codePanel.showCode(i) }
 });
 

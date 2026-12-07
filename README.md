@@ -214,9 +214,15 @@ index.html#panel=quiz&topic=t28&mode=topic
 
 > 表里的数值不是从书上抄的，是 `c-src/traps.c` 真的用 gcc 跑出来的，那 8 条断言也在 CI 里跑。这也是为什么第 3 条写「假」——我第一版写成「真」，被断言挡下来了。
 
-**9. 排序动画**
+**9. 排序可视化**
 
-八种排序的柱状图动画（对比表里是 8 种，动画是其中 **6 种**：冒泡、简单选择、直接插入、快速、二路归并、堆排序），从「一张对比表」变成「看得见的过程」：灰柱未处理、黄柱正在比较、红柱发生交换、绿柱已就位。可以**暂停**（播放中按钮变「暂停」，就地停住不回到开头）、单步、回到开头、换一组数据、增减数据量，下面实时统计比较/交换次数。
+三个 O(n²) 算法的柱状图动画：**冒泡、简单选择、直接插入**（对比表里仍是 8 种，动画页只做这三个——一次上六种时「伪代码逐行对应」没法做扎实）。
+
+每一帧是数组的一份快照 + 这一步的高亮信息：灰柱未处理、黄柱正在比较、红柱发生交换/写入、绿柱已就位（交换有高度与颜色的过渡）。右侧并排显示**伪代码**，当前执行到哪一行就高亮哪一行——行号由 core 的算法自己给出（`PSEUDO_CODE` 与 `yield` 里的 `line` 一一对应），UI 不自己猜映射。下面是实时计数：比较次数、交换/写入次数、帧数、复杂度。可以**暂停**（播放中按钮变「暂停」，就地停住不回到开头）、单步、回到开头、换一组数据、增减数据量；窄屏时柱状图与伪代码叠成一列，柱子保留横向滚动。
+
+**算法与步骤号会写进地址栏**（`#panel=sort&sort=insertion&sstep=12`），走的是 `router.go` 这一条路径，刷新可复原。换算法时旧步号会被清掉（不会从上一个算法的第 40 步开始），显式深链给的步号则保留。
+
+三个算法的比较/交换次数是**手算对拍**过的，不是从实现里抄的，见 `tools/test-core.mjs` 第 23 节。
 
 **10. 树遍历动画**
 
@@ -283,7 +289,7 @@ gcc -Wall -Wextra -std=c11 linked_list.c -o linked_list
 `traps.c` 里有两条「故意触发编译警告」的演示（符号比较、`malloc(SIZE_MAX)`），
 用 `#pragma` 局部关掉并写了注释说明为什么——不然会破坏「零警告」这条线。
 
-一键验证全部八项（构建一致性 + C 编译 + 题库 + core 纯函数 + ui 面板渲染 + node:test 单测 + E2E + 改错/树/排序）：
+一键验证全部（构建一致性 + 产物自包含 + C 编译 + 题库 + core 纯函数 + ui 面板渲染 + node:test 单测 + 汇总行校验器自身 + E2E 基准守卫 + E2E）：
 
 ```bash
 bash verify.sh
@@ -293,12 +299,14 @@ bash verify.sh
 
 ```bash
 node tools/check-build.mjs      # 构建一致性：index.html == app/ + data/ 重建的结果
+node tools/check-selfcontained.mjs  # 产物自包含：无外链 script/link、无运行时 fetch 本地文件
 gcc -Wall -Wextra -std=c11 c-src/*.c    # 单独看某个文件
 node tools/check-questions.mjs  # 题库：字段、id 唯一、答案分布、章节覆盖、whyNot 完整性
-node tools/test-core.mjs        # core 纯函数「对拍」：KMP（含 nextval 优化位）、暴力/KMP 对拍、抽题、进度、间隔重复、诊断推荐、搜索、高亮、Godbolt、链表（含内存与单步快照）、排序、树、改错判分
-node tools/test-ui.mjs          # ui 面板：表格行列数（含虚拟内存表）、单步播放、三个题型、六种抽题模式、推荐区渲染与动作、今日复习入口与角标、whyNot 渲染、KMP 并排与对比、搜索跳转
+node tools/check-baseline.mjs   # E2E 基准只升不降（--raise N 往上调）
+node tools/test-core.mjs        # core 纯函数「对拍」：KMP（含 nextval 优化位）、暴力/KMP 对拍、抽题、进度、间隔重复、诊断推荐、搜索、高亮、Godbolt、链表（含内存与单步快照）、排序（含精确计数与伪代码行号）、树、改错判分
+node tools/test-ui.mjs          # ui 面板：表格行列数（含虚拟内存表）、单步播放、三个题型、六种抽题模式、推荐区渲染与动作、今日复习入口与角标、whyNot 渲染、KMP 并排与对比、搜索跳转、排序页伪代码高亮与 setAlgo 复原
 node --test tools/unit/*.test.mjs   # node:test 单测：每个纯函数一个 test，边界值写清「为什么是这个值」
-node tools/e2e.mjs              # E2E：真实浏览器 file:// 打开 → 答题 → 看解析 → 刷新后进度还在 → 推荐卡出现并跳页签 → 今日复习角标与抽题
+node tools/e2e.mjs              # E2E：真实浏览器 file:// 打开 → 答题 → 看解析 → 刷新后进度还在 → 推荐卡出现并跳页签 → 今日复习 → 排序切算法/单步/hash 复原
 ```
 
 `test-core.mjs` 和 `test-ui.mjs` 都**直接 import `app/` 下的模块**，测的就是页面上跑的那份代码，不是另抄一份。`test-ui.mjs` 在 DOM 桩上把面板真跑一遍，专门抓「表头 4 列、每行 5 格」这类只有渲染出来才看得见的错位。
@@ -368,12 +376,44 @@ node tools/check-build.mjs   # 校验「产物是否等于重建结果」
 `tools/e2e.mjs` 最后会打一行纯 ASCII 的机器可读汇总：
 
 ```
-SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass
+SUMMARY cases=105 fail=0 skip=0 gate=100 verdict=pass
 ```
 
 格式由 `tools/summary.mjs` 的 `formatSummary`/`parseSummary` 定义，键序固定、只含 ASCII。理由是上面第二条：逐条用例名是中文，日志一旦被转码就全 MISS，而"CI 没跑这些断言"和"抓取层把中文转坏了"在证据上无法区分。这行全是数字，任何编码往返都不失真，可作锚点——`verify.sh` 会额外核它存在、且 `verdict` 与退出码不矛盾（退出码 0 却 `verdict=fail` 直接判失败）。`skip=1` / `verdict=skip` 表示"根本没跑"，与"跑了并全过"在机器读层面区分得开。
 
 跳过分支没有断言闸门行（没跑就没有「断言数 N >= M」），所以 `check-summary.mjs` 只在这种分支跳过对账、改核「`skip=1` 且 `cases=0`」——否则本机每次必然的跳过都会被判成红灯，最后只能把校验关掉。
+
+### E2E 基准（`e2e-baseline.json`，只升不降）
+
+闸门的下界不写在代码常量里，而是放在仓库根的 **`e2e-baseline.json`**：这样"这次把门槛调低了多少"会出现在 diff 里，而不是藏进一个数字改动。
+
+```json
+{
+  "minCases": 100,
+  "history": [
+    { "date": "2026-12-06", "minCases": 70,  "note": "断言闸门首次落地" },
+    { "date": "2026-12-07", "minCases": 100, "note": "排序可视化：三算法、伪代码、hash 复原" }
+  ]
+}
+```
+
+三条硬规则：
+
+1. **只升不降。** `tools/check-baseline.mjs` 会拒绝 `minCases` 低于 `history` 里的历史最高值。
+2. **改基准必须留痕。** `history` 末条必须与当前 `minCases` 相等；它同时校验历史单调不减。
+3. **守卫本身要被验证。** `tools/test-baseline-guard.mjs` 构造四份坏基准（调到历史最高以下、与末条不一致、历史非单调、非正整数），逐条确认 `check-baseline.mjs` 真的会红——否则守卫就是摆设。
+
+加功能时往上调：`node tools/check-baseline.mjs --raise 120`（它只会往高里调，给低了直接拒绝）。
+
+### E2E 怎么跑
+
+```bash
+node tools/e2e.mjs                      # 本机（Windows 侧，会用 Edge/Chrome）
+bash verify.sh                          # 全量校验；本机的 bash 是 WSL，E2E 会标 [SKIP]
+CLAB_REQUIRE_E2E=1 node tools/e2e.mjs   # CI 用：找不到浏览器直接失败，不允许静默跳过
+```
+
+本机 `bash verify.sh` 里的 E2E **必然 `[SKIP]`**：WSL 的 bash 里 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge（反过来调 `node.exe` 会 `Exec format error`）。所以本机要验 E2E 必须在 Windows 侧直接跑 `node tools/e2e.mjs`；CI 里是 ubuntu + 下载的 chromium，必然真跑。
 
 > 它放在 `tools/` 而不是 `app/core/`：`app/core/**` 会被 `tools/fingerprint.mjs` 算进"参与构建的源"，那样改这一行就会触发"产物指纹不一致"的红灯，而 `index.html` 其实不受影响——那是假红。测试基础设施不该参与产物指纹，这条有断言锁着。
 
@@ -383,11 +423,13 @@ SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass
 
 所以「运行时分文件加载」和「双击即用」不能共存。这里用 `vite-plugin-singlefile` 把 JS/CSS 全部内联回 `index.html`，两边都满足：**源码是模块化、有热更新的工程结构，产物是一个双击就能用的自包含文件**，线上 GitHub Pages 部署的也是它。
 
+单文件这件事不能只靠"我用了 singlefile 插件"就假定成立，`tools/check-selfcontained.mjs` 每次 verify 都会查产物本身：没有外链 `<script>`/`<link>`、没有运行时 `fetch` 本地文件、题库确实内联、排序页的标记与 CSS 都在产物里。这两条只要破一条，`file://` 下就是白屏，而 CI 走 `http://` 一切正常——这种分歧只能在产物上查，不能只靠 CI 绿。
+
 ## 自动部署
 
 `.github/workflows/build-and-deploy.yml`：推到 `main` 时自动跑
 
-1. **verify** ——`bash verify.sh`，构建一致性 + 五个 C 文件零警告编译 + 题库 + core 对拍 + ui 渲染全过
+1. **verify** ——`bash verify.sh`，构建一致性 + 五个 C 文件零警告编译 + 题库 + core 对拍 + ui 渲染 + E2E 全过
 2. **build** ——`npm run build:vite`，产物在 `dist/`
 3. **deploy** ——`actions/deploy-pages` 发布到 GitHub Pages
 

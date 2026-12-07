@@ -14,20 +14,23 @@
  *   { type: "sorted", i }       位置 i 已就位
  */
 
-/** 冒泡排序。 */
+/**
+ * 冒泡排序。
+ * 每个 yield 带 line：对应 PSEUDO_BUBBLE 里的伪代码行号，UI 靠它高亮当前行。
+ */
 export function* bubbleSort(a) {
   const n = a.length;
   for (let i = 0; i < n - 1; i++) {
     let swapped = false;
     for (let j = 0; j < n - 1 - i; j++) {
-      yield { type: "compare", i: j, j: j + 1 };
+      yield { type: "compare", i: j, j: j + 1, line: 3 };
       if (a[j] > a[j + 1]) {
         [a[j], a[j + 1]] = [a[j + 1], a[j]];
         swapped = true;
-        yield { type: "swap", i: j, j: j + 1 };
+        yield { type: "swap", i: j, j: j + 1, line: 4 };
       }
     }
-    yield { type: "sorted", i: n - 1 - i };
+    yield { type: "sorted", i: n - 1 - i, line: 5 };
     if (!swapped) break;                 // 已有序，提前结束
   }
 }
@@ -35,19 +38,20 @@ export function* bubbleSort(a) {
 /** 选择排序。 */
 export function* selectionSort(a) {
   const n = a.length;
+  if (n === 0) return;                   // 空数组没有「已就位」的位置，别造出 sorted[-1]
   for (let i = 0; i < n - 1; i++) {
     let minI = i;
     for (let j = i + 1; j < n; j++) {
-      yield { type: "compare", i: minI, j };
+      yield { type: "compare", i: minI, j, line: 3 };
       if (a[j] < a[minI]) minI = j;
     }
     if (minI !== i) {
       [a[i], a[minI]] = [a[minI], a[i]];
-      yield { type: "swap", i, j: minI };
+      yield { type: "swap", i, j: minI, line: 4 };
     }
-    yield { type: "sorted", i };
+    yield { type: "sorted", i, line: 5 };
   }
-  yield { type: "sorted", i: n - 1 };
+  yield { type: "sorted", i: n - 1, line: 5 };
 }
 
 /** 直接插入排序。 */
@@ -57,16 +61,44 @@ export function* insertionSort(a) {
     const key = a[i];
     let j = i - 1;
     while (j >= 0) {
-      yield { type: "compare", i: j, j: i };
+      yield { type: "compare", i: j, j: i, line: 3 };
       if (a[j] <= key) break;
       a[j + 1] = a[j];
-      yield { type: "write", i: j + 1, value: a[j] };
+      yield { type: "write", i: j + 1, value: a[j], line: 4 };
       j--;
     }
     a[j + 1] = key;
-    yield { type: "write", i: j + 1, value: key };
+    yield { type: "write", i: j + 1, value: key, line: 5 };
   }
 }
+
+/**
+ * 三个 O(n²) 算法的伪代码，行号与上面 yield 里的 line 一一对应。
+ * UI 只按行号高亮，不自己猜「这一句对应哪一行」——两处各写一份必然漂移。
+ */
+export const PSEUDO_CODE = {
+  bubble: [
+    "for i = 0 .. n-2:",
+    "  swapped = false",
+    "  for j = 0 .. n-2-i: 比较 a[j], a[j+1]",
+    "    if a[j] > a[j+1]: 交换",
+    "  标记 a[n-1-i] 已就位；swapped 为 false 则提前结束"
+  ],
+  selection: [
+    "for i = 0 .. n-2:",
+    "  minI = i",
+    "  for j = i+1 .. n-1: 比较 a[minI], a[j]",
+    "  if minI != i: 交换 a[i], a[minI]",
+    "  标记 a[i] 已就位"
+  ],
+  insertion: [
+    "for i = 1 .. n-1:",
+    "  key = a[i]；j = i-1",
+    "  while j >= 0: 比较 a[j], key",
+    "    if a[j] > key: a[j+1] = a[j]；j--",
+    "  a[j+1] = key"
+  ]
+};
 
 /** 快速排序（Lomuto 划分，取最右为基准）。返回浅拷贝，避免改动调用方数组。 */
 export function* quickSort(a) {
@@ -201,25 +233,27 @@ export function buildFrames(values, ops) {
     }, info));
   };
 
-  snapshot({ kind: "init", note: "初始数组" });
+  snapshot({ kind: "init", note: "初始数组", line: 0 });
 
   for (const op of ops) {
+    // line 由算法自己给出（见 PSEUDO_CODE），帧只是把它带下去给 UI 高亮
+    const line = typeof op.line === "number" ? op.line : null;
     if (op.type === "compare") {
       compares++;
-      snapshot({ kind: "compare", compare: [op.i, op.j], note: "比较 a[" + op.i + "] 与 a[" + op.j + "]" });
+      snapshot({ kind: "compare", compare: [op.i, op.j], line: line, note: "比较 a[" + op.i + "] 与 a[" + op.j + "]" });
     } else if (op.type === "swap") {
       [arr[op.i], arr[op.j]] = [arr[op.j], arr[op.i]];
       swaps++;
-      snapshot({ kind: "swap", swap: [op.i, op.j], note: "交换 a[" + op.i + "] 与 a[" + op.j + "]" });
+      snapshot({ kind: "swap", swap: [op.i, op.j], line: line, note: "交换 a[" + op.i + "] 与 a[" + op.j + "]" });
     } else if (op.type === "write") {
       arr[op.i] = op.value;
       writes++;
-      snapshot({ kind: "write", write: op.i, note: "把 a[" + op.i + "] 写成 " + op.value });
+      snapshot({ kind: "write", write: op.i, line: line, note: "把 a[" + op.i + "] 写成 " + op.value });
     } else if (op.type === "pivot") {
-      snapshot({ kind: "pivot", pivot: op.i, note: "选 a[" + op.i + "] 作基准" });
+      snapshot({ kind: "pivot", pivot: op.i, line: line, note: "选 a[" + op.i + "] 作基准" });
     } else if (op.type === "sorted") {
       sorted.add(op.i);
-      snapshot({ kind: "sorted", sortedAt: op.i, note: "a[" + op.i + "] 已就位" });
+      snapshot({ kind: "sorted", sortedAt: op.i, line: line, note: "a[" + op.i + "] 已就位" });
     }
   }
 

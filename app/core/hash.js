@@ -20,11 +20,22 @@
  *   step 仍然保留，用于「按序号直接跳」这种高级用法与调试。
  */
 
-/** 允许出现在 hash 里的面板名。多余的一律丢弃，避免把随机 hash 当状态使。 */
+/**
+ * 允许出现在 hash 里的面板名。多余的一律丢弃，避免把随机 hash 当状态使。
+ */
 export const PANELS = [
   "pitfalls", "quiz", "list", "codes", "book", "ds",
   "kmp", "traps", "sort", "tree", "debug"
 ];
+
+/**
+ * 排序页支持写进 hash 的算法 key。
+ *
+ * 本轮只做三个 O(n²) 算法；白名单同时起两个作用：
+ *   1) 乱写的 #panel=sort&sort=xxx 被丢掉，不会让 UI 进未知状态；
+ *   2) 与 core/sortalgo.js 的 SORT_KEYS 由断言锁死，加算法时两边必须同步。
+ */
+export const SORT_KEYS = ["bubble", "selection", "insertion"];
 
 /**
  * 状态的全部合法键。
@@ -35,13 +46,15 @@ export const PANELS = [
  * 地址栏变了、页面没动，而两边都不报错。
  */
 export const STATE_KEYS = [
-  "panel", "op", "mark", "step", "topic", "q", "mode", "retry", "code", "kmp"
+  "panel", "op", "mark", "step", "topic", "q", "mode", "retry", "code", "kmp",
+  "sort", "sstep"
 ];
 
 /** 空状态（每个键都在，值为 null）。用它而不是字面量，避免两处漂移。 */
 export const EMPTY_STATE = {
   panel: null, op: null, mark: null, step: null,
-  topic: null, q: null, mode: null, retry: null, code: null, kmp: null
+  topic: null, q: null, mode: null, retry: null, code: null, kmp: null,
+  sort: null, sstep: null
 };
 
 /** 把值转成 URL 里安全的字符串：编码 + 去掉会让格式歧义的分隔符。 */
@@ -106,6 +119,13 @@ export function parseHash(hash) {
       if (!isNaN(n) && n >= 0) out.code = n;
     } else if (k === "kmp") {
       out.kmp = v;
+    } else if (k === "sort") {
+      // 只接受真实存在的三个 O(n²) 算法，别让乱写的 hash 把 UI 带进未知状态
+      if (SORT_KEYS.indexOf(v) !== -1) out.sort = v;
+    } else if (k === "sstep") {
+      const n = parseInt(v, 10);
+      // 与 step/code 同理：0 是合法的第一步
+      if (!isNaN(n) && n >= 0) out.sstep = n;
     }
   });
   return out;
@@ -134,6 +154,8 @@ export function buildHash(state) {
   add("retry", s.retry);
   if (typeof s.code === "number" && isFinite(s.code) && s.code >= 0) add("code", Math.floor(s.code));
   add("kmp", s.kmp);
+  if (s.sort && SORT_KEYS.indexOf(s.sort) !== -1) add("sort", s.sort);
+  if (typeof s.sstep === "number" && isFinite(s.sstep) && s.sstep >= 0) add("sstep", Math.floor(s.sstep));
   return parts.join("&");
 }
 
@@ -199,6 +221,16 @@ export function mergeState(oldState, next) {
   }
   if (merged.panel !== "kmp") merged.kmp = null;
   if (merged.panel !== "codes") merged.code = null;
+
+  // 排序页的两个字段只属于 sort 面板：离开它必须清掉，
+  // 否则地址栏会留着「quiz 页 + 第 12 步冒泡」这种自相矛盾的状态
+  if (merged.panel !== "sort") {
+    merged.sort = null;
+    merged.sstep = null;
+  } else if (n.sort && !("sstep" in n)) {
+    // 只换了算法（没给步骤号）= 想从头看，不该继承上一个算法的旧步骤号
+    merged.sstep = null;
+  }
 
   if (merged.panel !== "quiz") {
     merged.topic = null;

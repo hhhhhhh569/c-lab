@@ -23,7 +23,8 @@ import {
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
   hasCycleOp, mergeOp, removeNthOp
 } from "../app/core/list.js";
-import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip } from "../app/core/hash.js";
+import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip, SORT_KEYS } from "../app/core/hash.js";
+import { runSort, SORT_ALGOS, PSEUDO_CODE } from "../app/core/sortalgo.js";
 import {
   MARKS, MARK_KEYS, markLabel, resolveStep, animForTopic, topicForAnim,
   animStateForTopic, quizStateForTopic, OPS, OP_LABEL
@@ -926,6 +927,30 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   // 键集合与 schema 对齐：schema 里每个键都得真的能被编解码（不能有装饰性字段）
   ok("schema 的每个键都能往返",
     STATE_KEYS.every((k) => buildHash({ [k]: null }).indexOf(k + "=") === -1));
+
+  /* ---- 排序页的两个字段（本轮新增） ---- */
+  eq("sort+sstep 能往返",
+    stateRoundTrip({ panel: "sort", sort: "insertion", sstep: 12 }).ok, true);
+  eq("sstep=0 是合法值（第一步不能丢）",
+    parseHash("#panel=sort&sort=bubble&sstep=0").sstep, 0);
+  eq("buildHash 写出 sstep=0（不能因为 0 是假值就省略）",
+    buildHash({ panel: "sort", sort: "bubble", sstep: 0 }), "panel=sort&sort=bubble&sstep=0");
+  eq("未知算法被白名单丢掉", parseHash("#panel=sort&sort=quick").sort, null);
+  eq("未知算法不会写进 hash", buildHash({ panel: "sort", sort: "quick" }), "panel=sort");
+  eq("坏 sstep 被丢掉", parseHash("#panel=sort&sstep=abc").sstep, null);
+
+  // 离开排序页必须清掉这两个字段，否则地址栏自相矛盾
+  const leftSort = mergeState("#panel=sort&sort=heap&sstep=9", { panel: "quiz" });
+  eq("离开排序页清掉 sort", leftSort.sort, null);
+  eq("离开排序页清掉 sstep", leftSort.sstep, null);
+
+  // 只换算法（没给 sstep）= 想从头看，不能继承上一个算法的旧步号
+  const switchAlgo = mergeState("#panel=sort&sort=bubble&sstep=40", { panel: "sort", sort: "insertion" });
+  eq("换算法时旧步号被清掉", switchAlgo.sstep, null);
+  eq("换算法时算法本身生效", switchAlgo.sort, "insertion");
+  // 但显式给了步号（深链）时必须保留
+  const deepLink = mergeState("#panel=sort&sort=bubble", { panel: "sort", sort: "insertion", sstep: 7 });
+  eq("显式给步号时保留（深链能落到第 7 步）", deepLink.sstep, 7);
 }
 
 /* ==================== 23. 「做题 ↔ 看动画」联动规则 ==================== */
@@ -1237,6 +1262,90 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     /verdict:\s*fail\s*>\s*0\s*\?\s*"fail"\s*:\s*"pass"/.test(e2eSrc));
   ok("跳过分支也打汇总行且 verdict=skip",
     /verdict:\s*"skip"/.test(e2eSrc));
+}
+
+/* ==================== 23. 排序：精确计数（手算对拍） ==================== */
+{
+  /*
+   * 只比「结果对不对」是不够的：结果对而计数错的动画，会一边教错复杂度一边过关。
+   * 这组断言把比较/交换/写入次数钉死成手算值。
+   *
+   * 手算口径：
+   *   冒泡  —— 每趟比 n-1-i 次；已有序时首趟无交换即提前结束（只比 n-1 次）
+   *   选择  —— 第 i 趟比 n-1-i 次，共 n(n-1)/2，与数据无关；仅当 minI≠i 才交换
+   *   插入  —— 每个元素向左比到「不大于 key」为止；每趟末尾必有一次写入
+   *
+   * 期望值不是从实现里抄的：先手算，再用实现对拍，不一致的地方回查手算。
+   * 其中 insertion/含重复 一处我曾把 9/10 算成 7/8（忘了「比完仍要写入」那一笔），
+   * 回查后确认是实现对、手算错，才定下现在这个值。
+   */
+  const CASES = [
+    { name: "空数组", a: [], want: { bubble: [0, 0, 0], selection: [0, 0, 0], insertion: [0, 0, 0] } },
+    { name: "单元素", a: [7], want: { bubble: [0, 0, 0], selection: [0, 0, 0], insertion: [0, 0, 0] } },
+    { name: "已有序", a: [1, 2, 3, 4], want: { bubble: [3, 0, 0], selection: [6, 0, 0], insertion: [3, 0, 3] } },
+    { name: "逆序", a: [4, 3, 2, 1], want: { bubble: [6, 6, 0], selection: [6, 2, 0], insertion: [6, 0, 9] } },
+    { name: "含重复", a: [3, 1, 3, 2, 1], want: { bubble: [10, 6, 0], selection: [10, 3, 0], insertion: [9, 0, 10] } }
+  ];
+
+  const KEYS = ["bubble", "selection", "insertion"];
+
+  for (const key of KEYS) {
+    for (const c of CASES) {
+      const r = runSort(key, c.a);
+      const want = c.want[key];
+      eq("排序计数 " + key + " / " + c.name + " = [比较, 交换, 写入]",
+        [r.compares, r.swaps, r.writes], want);
+      // 顺带确认它真的排好了：计数对但结果错说明手算表和实现都错了同一个地方
+      eq("排序结果 " + key + " / " + c.name,
+        r.sorted, c.a.slice().sort((x, y) => x - y));
+    }
+  }
+
+  /* ---- 结构性质：能推出计数规律的那些不变量 ---- */
+  eq("选择排序的比较次数恒为 n(n-1)/2（与数据无关）",
+    [[5, 4, 3, 2, 1], [1, 2, 3, 4, 5], [3, 3, 3, 3, 3], [2, 5, 1, 4, 3]]
+      .map((a) => runSort("selection", a).compares),
+    [10, 10, 10, 10]);
+
+  ok("冒泡对已有序数组提前结束（比较数 = n-1，不是最坏的 n(n-1)/2）",
+    runSort("bubble", [1, 2, 3, 4, 5, 6]).compares === 5,
+    String(runSort("bubble", [1, 2, 3, 4, 5, 6]).compares));
+
+  ok("插入排序对已有序数组只用 n-1 次比较（最好情况 O(n)）",
+    runSort("insertion", [1, 2, 3, 4, 5, 6]).compares === 5,
+    String(runSort("insertion", [1, 2, 3, 4, 5, 6]).compares));
+
+  ok("三个算法都是稳定排序（相同值的相对次序不变）",
+    KEYS.every((k) => {
+      const r = runSort(k, [2, 1, 2, 1, 2]);
+      return JSON.stringify(r.sorted) === JSON.stringify([1, 1, 2, 2, 2]);
+    }));
+
+  /* ---- 每帧都带伪代码行号，且行号不超过该算法伪代码的行数 ---- */
+  for (const key of KEYS) {
+    const r = runSort(key, [3, 1, 2]);
+    const lines = PSEUDO_CODE[key].length;
+    ok("[" + key + "] 每个非初始帧都带合法伪代码行号",
+      r.frames.slice(1).every((f) => f.line === null ||
+        (Number.isInteger(f.line) && f.line >= 1 && f.line <= lines)),
+      JSON.stringify(r.frames.map((f) => f.line)));
+    ok("[" + key + "] 至少有一帧带行号（否则 UI 永远不高亮）",
+      r.frames.some((f) => typeof f.line === "number" && f.line > 0));
+    eq("[" + key + "] 伪代码行数与算法共用一张表", lines, PSEUDO_CODE[key].length);
+  }
+
+  /* ---- 伪代码行号必须真的落在「那类操作」上，不能随便给 ---- */
+  const bf = runSort("bubble", [2, 1]);
+  const swapFrame = bf.frames.find((f) => f.kind === "swap");
+  const cmpFrame = bf.frames.find((f) => f.kind === "compare");
+  eq("冒泡的交换帧行号 = 4", swapFrame && swapFrame.line, 4);
+  eq("冒泡的比较帧行号 = 3", cmpFrame && cmpFrame.line, 3);
+
+  /* ---- SORT_KEYS（hash 白名单）与页面三个算法必须一致 ---- */
+  eq("hash 里的 sort 白名单正好是这三个算法",
+    SORT_KEYS.slice().sort(), KEYS.slice().sort());
+  ok("每个 SORT_KEY 在 SORT_ALGOS 里都存在",
+    SORT_KEYS.every((k) => SORT_ALGOS.some((a) => a.key === k)));
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

@@ -20,6 +20,13 @@ echo "===== 构建一致性 ====="
 if node tools/check-build.mjs; then echo "[OK] build"; else echo "[FAIL] build"; FAIL=1; fi
 
 echo ""
+echo "===== 产物自包含（双击即用的前提） ====="
+# 单文件产物必须没有外链 script/link、没有运行时 fetch 本地文件。
+# 这两件事只要破一件，双击 index.html 就会白屏——而 CI 里跑得好好的，
+# 因为它走的是 http:// 而不是 file://。所以要单独查产物本身。
+if node tools/check-selfcontained.mjs; then echo "[OK] self-contained"; else echo "[FAIL] self-contained"; FAIL=1; fi
+
+echo ""
 echo "===== C 源码（gcc -Wall -Wextra -std=c11） ====="
 cd "$ROOT/c-src" || exit 1
 for f in linked_list stack queue pointers binary_tree traps; do
@@ -64,6 +71,16 @@ echo "===== 汇总行校验器自身（反向用例：损坏的日志必须被�
 # 这里构造 6 份日志（缺行 / 混入中文 / 差 1 / verdict 与退出码矛盾 / 正常），
 # 逐条确认 check-summary.mjs 的判定符合预期。
 if node tools/test-summary-gate.mjs; then echo "[OK] summary-gate"; else echo "[FAIL] summary-gate"; FAIL=1; fi
+
+echo ""
+echo "===== E2E 基准（e2e-baseline.json 只升不降） ====="
+# 基准是「断言数下界」。它唯一的敌人就是被人往下调——为了让红灯变绿而改成 10，
+# 闸门就成了摆设，而 diff 里只是一个数字。所以「不得低于历史最高」做成硬校验。
+if node tools/check-baseline.mjs; then echo "[OK] baseline"; else echo "[FAIL] baseline"; FAIL=1; fi
+
+echo ""
+echo "===== 基准守卫自身（反向用例：调低必须被拦） ====="
+if node tools/test-baseline-guard.mjs; then echo "[OK] baseline-guard"; else echo "[FAIL] baseline-guard"; FAIL=1; fi
 
 echo ""
 echo "===== E2E（真实浏览器：答题 → 解析 → 刷新后进度还在） ====="

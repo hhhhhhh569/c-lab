@@ -2,15 +2,24 @@
  * 排序动画面板：把 core/sortalgo.js 的帧画成柱状图。
  *
  * 复用链表那套思路：core 把过程录成「帧」，UI 只负责按 index 画。
- * 这里额外加了「同一组数据六个算法比一比」的基准卡。
+ * 本页只做三个 O(n²) 算法（冒泡 / 插入 / 选择）——一次上六种会让
+ * 「伪代码逐行对应」这件事没法做扎实。
+ *
+ * 写 hash 不在这里做：面板通过注入的 sync(state) 走 router.sync，
+ * 全站仍然只有 router 一条写路径。
  */
 import { $, el } from "./dom.js";
-import { SORT_ALGOS, runSort, demoArray } from "../core/sortalgo.js";
+import { SORT_ALGOS, PSEUDO_CODE, runSort, demoArray } from "../core/sortalgo.js";
+import { SORT_KEYS } from "../core/hash.js";
 
 const MIN_N = 8;
 const MAX_N = 60;
 
-export function initSortPanel() {
+/** 本页只列这三个；SORT_ALGOS 里其余算法留给「算法对比」卡，不进动画页签。 */
+const PAGE_ALGOS = SORT_ALGOS.filter((a) => SORT_KEYS.indexOf(a.key) !== -1);
+
+export function initSortPanel(hooks) {
+  const hk = hooks || {};
   const algoSel = $("sortAlgo");
   const bars = $("sortBars");
   const note = $("sortNote");
@@ -22,14 +31,21 @@ export function initSortPanel() {
   const sizeLabel = $("sortSizeLabel");
   const benchOut = $("sortBench");
   const benchN = $("sortBenchN");
+  const pseudoBox = $("sortPseudo");
 
-  SORT_ALGOS.forEach((a) => {
+  PAGE_ALGOS.forEach((a) => {
     const o = el("option", "", a.name);
     o.value = a.key;
     algoSel.appendChild(o);
   });
 
   const state = { values: [], n: 18, seed: 7, run: null, at: 0, timer: null };
+
+  /** 把当前「算法 + 步骤」写回地址栏。router 不在（单测）时静默跳过。 */
+  function syncHash(at) {
+    if (!hk.sync) return;
+    hk.sync({ panel: "sort", sort: algoSel.value, sstep: at });
+  }
 
   function stopTimer() {
     if (state.timer !== null) { clearTimeout(state.timer); state.timer = null; }
@@ -49,6 +65,20 @@ export function initSortPanel() {
     state.run = runSort(algoSel.value, state.values);
     state.at = 0;
     paint();
+  }
+
+  /** 伪代码高亮：只按帧里带的 line 上色，不在 UI 里重写一套行号映射。 */
+  function paintPseudo(line) {
+    if (!pseudoBox) return;
+    const lines = PSEUDO_CODE[algoSel.value] || [];
+    pseudoBox.innerHTML = "";
+    lines.forEach((text, i) => {
+      // 伪代码行号从 1 开始，数组下标从 0 开始
+      const row = el("div", "pseudo-line" + (line === i + 1 ? " cur" : ""), text);
+      row.setAttribute("data-line", String(i + 1));
+      if (line === i + 1) row.setAttribute("aria-current", "step");
+      pseudoBox.appendChild(row);
+    });
   }
 
   function paint() {
@@ -75,6 +105,7 @@ export function initSortPanel() {
     swapN.textContent = f.swaps + f.writes;
     frameN.textContent = r.frames.length;
     stepInfo.textContent = "第 " + (state.at + 1) + " / " + r.frames.length + " 帧";
+    paintPseudo(f.line);
     const a = SORT_ALGOS.find((x) => x.key === algoSel.value);
     algoMeta.textContent = "最好 " + a.best + " · 平均 " + a.avg + " · 最坏 " + a.worst +
       " · 空间 " + a.space + " · " + (a.stable ? "稳定" : "不稳定");
@@ -85,12 +116,14 @@ export function initSortPanel() {
     if (!r) return;
     if (state.at >= r.frames.length - 1) { state.at = 0; paint(); }
     else { state.at += 1; paint(); }
+    syncHash(state.at);
   }
 
   function prev() {
     if (!state.run) return;
     state.at = Math.max(0, state.at - 1);
     paint();
+    syncHash(state.at);
   }
 
   function auto() {
@@ -107,6 +140,7 @@ export function initSortPanel() {
       if (state.at >= r.frames.length - 1) { state.timer = null; paintAutoBtn(); paint(); return; }
       state.at += 1;
       paint();
+      syncHash(state.at);
       state.timer = setTimeout(tick, 60);
     };
     state.timer = setTimeout(tick, 60);
@@ -134,23 +168,38 @@ export function initSortPanel() {
   }
 
   /* ---------- 挂钩 ---------- */
-  algoSel.addEventListener("change", run);
+  /*
+   * 用户自己换算法 = 明确的新意图，从第 0 帧重新看。
+   * 同时 sync 一次步号，否则地址栏还留着上一个算法的旧步号。
+   */
+  algoSel.addEventListener("change", () => {
+    run();
+    syncHash(0);
+  });
   $("sortNew").addEventListener("click", () => {
     state.seed = (state.seed * 7919 + 13) & 0x7fffffff;
     restart();
+    syncHash(0);
   });
   $("sortSize1").addEventListener("click", () => {
     state.n = Math.max(MIN_N, state.n - 4);
     restart();
+    syncHash(0);
   });
   $("sortSize2").addEventListener("click", () => {
     state.n = Math.min(MAX_N, state.n + 4);
     restart();
+    syncHash(0);
   });
   $("sStepPrev").addEventListener("click", prev);
   $("sStepNext").addEventListener("click", next);
   $("sStepAuto").addEventListener("click", auto);
-  $("sStepReset").addEventListener("click", () => { stopTimer(); state.at = 0; paint(); });
+  $("sStepReset").addEventListener("click", () => {
+    stopTimer();
+    state.at = 0;
+    paint();
+    syncHash(0);
+  });
 
   $("sortBenchRun").addEventListener("click", () => {
     const n = Math.max(4, Math.min(200, parseInt(benchN.value, 10) || 30));
@@ -164,7 +213,7 @@ export function initSortPanel() {
     thead.appendChild(hr);
     table.appendChild(thead);
     const tbody = el("tbody");
-    const rows = SORT_ALGOS.map((a) => {
+    const rows = PAGE_ALGOS.map((a) => {
       const r = runSort(a.key, data);
       return { a, r };
     });
@@ -189,9 +238,42 @@ export function initSortPanel() {
     benchOut.appendChild(el("p", "hint",
       "同一组 " + n + " 个随机数：比较最少的是 " + best.a.name + "（" + best.r.compares +
       " 次），最多的是 " + worst.a.name + "（" + worst.r.compares + " 次）。" +
-      "稳定性那一列与教材对比表一致。"));
+      "选择的比较次数恒为 n(n-1)/2，与数据无关；那正是它「最好=最坏」的原因。"));
   });
 
   restart();
-  return { run, restart, get state() { return state; } };
+
+  /**
+   * router 专用：按 hash 复原算法与步骤。
+   *
+   * 只允许这三个算法（另一侧 core/hash.js 的 SORT_KEYS 也做了白名单，
+   * 两处都有才不会被手改的 hash 带进未知状态）。步骤号会被夹到当前帧数内——
+   * 换过数据量后帧数会变，旧链接的步号可能越界。
+   */
+  function setAlgo(key, step) {
+    if (SORT_KEYS.indexOf(key) === -1) return false;
+    const changed = algoSel.value !== key;
+    algoSel.value = key;
+    if (changed) {
+      stopTimer();
+      state.run = runSort(key, state.values);
+      state.at = 0;
+    }
+    const last = state.run ? state.run.frames.length - 1 : 0;
+    const at = typeof step === "number" && step >= 0 ? Math.min(step, last) : 0;
+    state.at = at;
+    paint();
+    return true;
+  }
+
+  return {
+    run,
+    restart,
+    setAlgo,
+    /** 当前步骤号，供 E2E 与断言读。 */
+    get step() { return state.at; },
+    get frames() { return state.run ? state.run.frames.length : 0; },
+    get algo() { return algoSel.value; },
+    get state() { return state; }
+  };
 }

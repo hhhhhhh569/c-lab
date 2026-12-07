@@ -71,8 +71,24 @@ async function resolveBrowser() {
 /*
  * 断言数下界。写在浏览器解析之前，因为「跳过」分支的汇总行也要报出真实闸门值
  * （报 0 会让人以为没有闸门）。const 不提升，位置必须在使用点之前。
+ *
+ * 值来自仓库根的 e2e-baseline.json：把基准放进可审阅的文件，
+ * 好处是「这次把门槛调低了多少」在 diff 里看得见，而不是藏在一个常量里。
+ * 文件缺失/损坏时退回 70（老值），并明确打一行提示——静默退回会让人以为
+ * 基准还在生效。
  */
-const MIN_CASES = 70;
+function readMinCases() {
+  try {
+    const p = path.join(root, "e2e-baseline.json");
+    const j = JSON.parse(fs.readFileSync(p, "utf8"));
+    if (Number.isInteger(j.minCases) && j.minCases > 0) return j.minCases;
+    console.log("WARN e2e-baseline.json 里 minCases 不合法，退回 70");
+  } catch (e) {
+    console.log("WARN 读不到 e2e-baseline.json（" + e.message + "），退回 70");
+  }
+  return 70;
+}
+const MIN_CASES = readMinCases();
 
 const choice = await resolveBrowser();
 if (!choice) {
@@ -183,15 +199,29 @@ try {
   await page.locator("body").press("Enter");
   eq("按 Enter 后该题被作答", await page.locator(".qbox").first().locator(".opt[disabled]").count(), 4);
 
-  /* ---------- 5. P3：排序动画 ---------- */
+  /* ---------- 5. 排序动画（本轮只做三个 O(n²) 算法） ---------- */
   await page.locator('.tab[data-panel="sort"]').click();
   ok("排序面板渲染出柱子", await page.locator("#sortBars .bar").count() > 0);
   const f0 = await page.locator("#sortFrameN").textContent();
   ok("排序录到了多帧", Number(f0) > 1, f0);
+
+  // 下拉里只该有三个算法：本轮刻意不上六种
+  eq("排序算法下拉只有三个", await page.locator("#sortAlgo option").count(), 3);
+  eq("下拉项顺序与 core 的 SORT_KEYS 一致",
+    await page.locator("#sortAlgo option").evaluateAll((os) => os.map((o) => o.value)),
+    ["bubble", "selection", "insertion"]);
+
+  // 伪代码：渲染出来，且同一时刻只有一行高亮
+  ok("伪代码渲染出行", await page.locator("#sortPseudo .pseudo-line").count() >= 3);
   await page.locator("#sStepNext").click();
   ok("单步后帧信息更新", (await page.locator("#sortStepInfo").textContent()).includes("/"));
+  ok("单步到比较帧后有一行伪代码高亮",
+    await page.locator("#sortPseudo .pseudo-line.cur").count() === 1,
+    String(await page.locator("#sortPseudo .pseudo-line.cur").count()));
+
   await page.locator("#sortBenchRun").click();
-  eq("六个算法对比表有 6 行", await page.locator("#sortBench tbody tr").count(), 6);
+  eq("三个算法对比表有 3 行", await page.locator("#sortBench tbody tr").count(), 3);
+  eq("对比表表头 5 列", await page.locator("#sortBench thead th").count(), 5);
 
   /* ---------- 6. P3：树遍历 ---------- */
   await page.locator('.tab[data-panel="tree"]').click();
@@ -509,7 +539,83 @@ try {
   await page.waitForTimeout(120);
   ok("连续单步不会让按钮状态错乱", await page.locator("#lStepAuto").textContent() === "自动播放");
 
-  /* ---------- 17. 自动播放的暂停键（真实浏览器里也验一遍） ---------- */
+  /* ---------- 17. 排序页：算法 + 步骤号进 hash，刷新复原 ---------- */
+  /*
+   * 这是本轮最核心的一条：它同时证明三件事——
+   *   ① 排序页接上了 router（而不是自己改地址栏）；
+   *   ② hash 协议没拼错（字段名 sort/sstep 能被 router 解析回同一状态）；
+   *   ③ 刷新后真的复原（不是「地址栏变了、页面没动」的假成功）。
+   * 另外把界面计数与 core 直接算出的值对账——只验「帧变了」拦不住算错的计数。
+   */
+  {
+    const { runSort } = await import("../app/core/sortalgo.js");
+    await page.goto(PAGE + "#panel=sort");
+    await page.waitForTimeout(200);
+
+    // 切到插入排序：hash 应立刻带上 sort=insertion
+    await page.locator("#sortAlgo").selectOption("insertion");
+    await page.waitForTimeout(150);
+    const h1 = page.url().split("#")[1] || "";
+    ok("切算法后 hash 带上了 sort=insertion", h1.indexOf("sort=insertion") !== -1, h1);
+
+    // 连点三次「下一步」：每次 hash 都应跟着步号走
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      await page.locator("#sStepNext").click();
+      await page.waitForTimeout(90);
+      seen.push(page.url().split("#")[1] || "");
+    }
+    ok("单步时 hash 随步骤变化（三步三个值）",
+      new Set(seen).size === 3, JSON.stringify(seen));
+    ok("hash 里带 sstep 且不为 0", /sstep=[1-9]\d*/.test(seen[2]), seen[2]);
+
+    const stepBefore = await page.evaluate(() => window.__clab.sortPanel.step);
+    const cmpBefore = Number(await page.locator("#sortCmpN").textContent());
+    ok("单步三次后确实推进了 3 步", stepBefore === 3, String(stepBefore));
+
+    // 刷新：算法与步骤号都应复原，计数也应复原到同一个值
+    await page.reload();
+    await page.waitForTimeout(250);
+    eq("刷新后算法复原成插入排序",
+      await page.locator("#sortAlgo").inputValue(), "insertion");
+    eq("刷新后步骤号复原",
+      await page.evaluate(() => window.__clab.sortPanel.step), stepBefore);
+    eq("刷新后比较次数复原成同一值",
+      Number(await page.locator("#sortCmpN").textContent()), cmpBefore);
+    ok("刷新后伪代码高亮还在（不是只剩个空壳）",
+      await page.locator("#sortPseudo .pseudo-line.cur").count() === 1);
+
+    // 与 core 对账：界面上显示的计数必须等于 core 在同样输入上的结果
+    const core = await page.evaluate(() => {
+      const sp = window.__clab.sortPanel;
+      return { values: sp.state.values, step: sp.step, n: sp.frames };
+    });
+    const { runSort: rs } = await import("../app/core/sortalgo.js");
+    const expect = rs("insertion", core.values);
+    eq("步骤号在 core 的帧数范围内", core.step < expect.frames.length, true);
+    eq("界面比较次数 == core 在该帧的比较次数",
+      cmpBefore, expect.frames[core.step].compares);
+    eq("界面交换+写入 == core 在该帧的交换+写入",
+      Number(await page.locator("#sortSwapN").textContent()),
+      expect.frames[core.step].swaps + expect.frames[core.step].writes);
+
+    // 深链直接进到第 5 步：`#panel=sort&sort=selection&sstep=5`
+    await page.goto(PAGE + "#panel=sort&sort=selection&sstep=5");
+    await page.waitForTimeout(250);
+    eq("深链把算法复原成选择排序",
+      await page.locator("#sortAlgo").inputValue(), "selection");
+    eq("深链把步骤号复原成 5",
+      await page.evaluate(() => window.__clab.sortPanel.step), 5);
+
+    // 未知算法不能让页面进未知状态
+    await page.goto(PAGE + "#panel=sort&sort=quick");
+    await page.waitForTimeout(200);
+    ok("未知算法被忽略（不上六种里的快排）",
+      (await page.locator("#sortAlgo option").count()) === 3 &&
+      (await page.evaluate(() => window.__clab.sortPanel.algo)) !== "quick");
+  }
+
+  /* ---------- 17b. 自动播放的暂停键（真实浏览器里也验一遍） ---------- */
   await page.goto(PAGE + "#panel=sort");
   await page.waitForTimeout(150);
   eq("排序页暂停键初始是「自动播放」", await page.locator("#sStepAuto").textContent(), "自动播放");

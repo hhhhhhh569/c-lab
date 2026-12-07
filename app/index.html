@@ -418,10 +418,14 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
         <span class="lbl2" id="sortStepInfo"></span>
       </div>
 
-      <div class="bars-scroll">
-        <!-- 柱状图对读屏没意义，给出文字摘要（帧数/比较次数在下方的记分条里） -->
-        <div class="bars" id="sortBars" role="img"
-             aria-label="排序过程柱状图：每一步的数组状态，动画本身不提供读屏描述"></div>
+      <div class="sort-main">
+        <div class="bars-scroll">
+          <!-- 柱状图对读屏没意义，给出文字摘要（帧数/比较次数在下方的记分条里） -->
+          <div class="bars" id="sortBars" role="img"
+               aria-label="排序过程柱状图：每一步的数组状态，动画本身不提供读屏描述"></div>
+        </div>
+        <!-- 伪代码：当前执行行由 core 帧里的 line 决定，UI 不自己猜 -->
+        <div class="pseudo" id="sortPseudo" role="group" aria-label="当前算法的伪代码，高亮行是正在执行的一行"></div>
       </div>
       <div class="explain show" id="sortNote" style="margin-top:0"></div>
 
@@ -433,18 +437,19 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
       </div>
     </div>
 
-    <div class="card">
-      <h2>同一组数据，不同算法差多少</h2>
-      <p class="hint">
-        同一组随机数据，把六个算法各跑一遍，比<b>字符比较次数</b>对应的那个指标 —— 元素比较次数。
-        冒泡和插入在「基本有序」时会退化得没那么惨，快排在最坏情况（已基本有序 + 固定选基准）会退化成 O(n²)。
-      </p>
-      <div class="demo-row">
-        <input type="text" id="sortBenchN" placeholder="数据量" value="30" style="width:80px">
-        <button class="btn" id="sortBenchRun">对比六个算法</button>
+      <div class="card">
+        <h2>同一组数据，三个算法差多少</h2>
+        <p class="hint">
+          同一组随机数据，把三个 O(n²) 算法各跑一遍。冒泡和插入在「基本有序」时
+          退化得没那么惨（插入最好情况 O(n)），选择排序的比较次数恒为 n(n-1)/2，
+          跟数据长什么样无关——这一列最能看出「最好/最坏」是怎么来的。
+        </p>
+        <div class="demo-row">
+          <input type="text" id="sortBenchN" placeholder="数据量" value="30" style="width:80px">
+          <button class="btn" id="sortBenchRun">对比三个算法</button>
+        </div>
+        <div id="sortBench"></div>
       </div>
-      <div id="sortBench"></div>
-    </div>
   </section>
 
   <!-- ============ 面板 10：树遍历 ============ -->
