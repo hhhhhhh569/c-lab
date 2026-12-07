@@ -49,6 +49,49 @@ const cases = [
     body: [goodLine, "SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass", "ALL PASS"].join("\n"),
     exit: 0,
     wantFail: false
+  },
+  {
+    /*
+     * CI 日志的真实形态：每行前面有 ISO 时间戳。
+     * 若不剥前缀就解析不出来，锚点在它唯一的用武之地（CI 日志）里失效，
+     * 而本地直跑却是绿的——这种「只在 CI 坏」的分歧最难查，必须锁住。
+     */
+    name: "带 CI 时间戳前缀的日志（对照组，必须绿）",
+    body: [
+      "2026-12-06T13:54:59.8137674Z        " + goodLine,
+      "2026-12-06T13:54:59.8137894Z        ALL PASS",
+      "2026-12-06T13:54:59.8138295Z        SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass"
+    ].join("\n"),
+    exit: 0,
+    wantFail: false
+  },
+  {
+    name: "带时间戳但 cases 与闸门行差 1（必须红）",
+    body: [
+      "2026-12-06T13:54:59.8137674Z        " + goodLine,
+      "2026-12-06T13:54:59.8138295Z        SUMMARY cases=85 fail=0 skip=0 gate=70 verdict=pass"
+    ].join("\n"),
+    exit: 0,
+    wantFail: true
+  },
+  {
+    /* 本机（WSL）必然跳过：没有闸门行，但这不是失败，不能因此红灯。 */
+    name: "跳过分支（无闸门行、verdict=skip，必须绿）",
+    body: [
+      "SKIP 找不到可用浏览器，跳过 E2E",
+      "SUMMARY cases=0 fail=0 skip=1 gate=70 verdict=skip"
+    ].join("\n"),
+    exit: 0,
+    wantFail: false
+  },
+  {
+    name: "跳过却报 skip=0（伪装成跑过，必须红）",
+    body: [
+      "SKIP 找不到可用浏览器",
+      "SUMMARY cases=0 fail=0 skip=0 gate=70 verdict=skip"
+    ].join("\n"),
+    exit: 0,
+    wantFail: true
   }
 ];
 

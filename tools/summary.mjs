@@ -69,6 +69,25 @@ export function parseSummary(line) {
 }
 
 /**
+ * 去掉日志行前面的可选时间戳前缀。
+ *
+ * 为什么需要：GitHub Actions 会给**每一行**日志加上 ISO 时间戳前缀，
+ * 例如 `2026-12-06T13:54:59.8138295Z        SUMMARY cases=86 ...`。
+ * 不去掉它就解析不出来——而「在 CI 日志里也能解析」正是这个锚点存在的理由，
+ * 所以这一步必须在读取端做，而不是要求写出去的那行贴左。
+ *
+ * 只认 ISO-8601 形态（带 T、可选小数秒、末尾 Z 或 ±hh:mm）：
+ * 这是日志系统的事实格式，比「去掉第一个空格前的所有内容」更不容易误伤。
+ */
+export function stripLogPrefix(line) {
+  if (typeof line !== "string") return "";
+  return line.replace(
+    /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\s+?/,
+    ""
+  );
+}
+
+/**
  * 从多行文本里取出汇总行（按行找，只取最后一条）。
  * 用途：从已经落盘的日志里把锚点捞出来，不依赖任何中文用例名。
  * @returns {{cases:number, fail:number, skip:number, gate:number, verdict:string}|null}
@@ -77,7 +96,7 @@ export function findSummary(text) {
   if (typeof text !== "string") return null;
   const lines = text.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
-    const p = parseSummary(lines[i]);
+    const p = parseSummary(stripLogPrefix(lines[i]));
     if (p) return p;
   }
   return null;

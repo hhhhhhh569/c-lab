@@ -29,7 +29,7 @@ import {
   animStateForTopic, quizStateForTopic, OPS, OP_LABEL
 } from "../app/core/link.js";
 import { topicName } from "../app/core/quiz.js";
-import { formatSummary, parseSummary, findSummary, VERDICTS, SUMMARY_KEYS } from "./summary.mjs";
+import { formatSummary, parseSummary, findSummary, stripLogPrefix, VERDICTS, SUMMARY_KEYS } from "./summary.mjs";
 
 import { PITFALLS } from "../app/data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "../app/data/reference.js";
@@ -1182,6 +1182,39 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   eq("findSummary 在无汇总行的日志上返回 null",
     findSummary("OK   标题正确\nALL PASS"), null);
   eq("findSummary 对非字符串返回 null", findSummary(undefined), null);
+
+  /* ---- 7b. CI 日志的时间戳前缀（真实踩过：第一版解析器在 CI 日志里全 MISS） ---- */
+  /*
+   * GitHub Actions 给每行都加 ISO 时间戳。若不剥前缀，锚点在 CI 日志里
+   * 永远解析不出来——而「CI 日志里也能解析」正是它存在的理由。
+   * 这一组用真实日志的形态做输入，防止实现悄悄退化成「只认贴左的行」。
+   */
+  const realCiLine = "2026-12-06T13:54:59.8138295Z        SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass";
+  eq("stripLogPrefix 剥掉 ISO 时间戳（带小数秒 + Z）",
+    stripLogPrefix(realCiLine).trim(),
+    "SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass");
+  eq("stripLogPrefix 也能剥 ±hh:mm 偏移",
+    stripLogPrefix("2026-12-06T21:54:59+08:00 SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass").trim(),
+    "SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass");
+  eq("stripLogPrefix 不动没有前缀的行",
+    stripLogPrefix("SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass"),
+    "SUMMARY cases=1 fail=0 skip=0 gate=0 verdict=pass");
+  eq("stripLogPrefix 不误伤正文里含日期的行",
+    stripLogPrefix("OK   2026-12-06 当天到期文案"),
+    "OK   2026-12-06 当天到期文案");
+
+  const ciLog = [
+    "2026-12-06T13:54:52.6618555Z ===== E2E =====",
+    "2026-12-06T13:54:59.8137674Z        OK   断言数 86 >= 70（防止空跑）",
+    "2026-12-06T13:54:59.8137894Z        ALL PASS",
+    realCiLine,
+    ""
+  ].join("\n");
+  const ciSum = findSummary(ciLog);
+  ok("能在带时间戳的 CI 日志里解析出锚点（这是它唯一的用武之地）",
+    ciSum !== null, String(ciSum));
+  eq("CI 形态下 cases 正确", ciSum && ciSum.cases, 86);
+  eq("CI 形态下 verdict 正确", ciSum && ciSum.verdict, "pass");
 
   /* ---- 8. 常量本身是对外承诺 ---- */
   eq("VERDICTS 恰好三种", VERDICTS.join(","), "pass,fail,skip");

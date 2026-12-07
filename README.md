@@ -361,6 +361,7 @@ node tools/check-build.mjs   # 校验「产物是否等于重建结果」
 - **用 `Invoke-WebRequest -OutFile`（或 `cmd /c "... > file"`）保存原始字节后再读，不要用 `.Content`。** `.Content` 拿到的是已解码字符串，再用 `[System.IO.File]::WriteAllText` 落盘会按 ANSI 回写一次，中文被"合法地"转成乱码。等价地：不要用 PowerShell 的 `Get-Content`/`Set-Content` 管道处理任何含非 ASCII 的文本。
 - **乱码检测不能只看 U+FFFD。** 上述"合法乱码"（GBK 字节被当 UTF-8 读，形如 `鐐广€屽幓鐪嬬湅`）里 U+FFFD 计数是 **0**，哨兵查不出来。更强的判据是：同一份文件里 ASCII 结构指标（时间戳、`OK   ` 计数）与一条已知中文串必须**同时**命中；只有 ASCII 命中而中文全 MISS，默认判"抓取层转码了"，不是"内容缺失"。
 - **核对断言闸门行时，以原始字节解析结果为准。** 记录里那行 `SUMMARY ...`（见下）是纯 ASCII，用它做交叉校验；中文用例名只用于给人看，不用于证明"跑过了"。
+- **从 CI 日志里取锚点，要先剥掉每行前面的 ISO 时间戳。** GitHub Actions 会给**每一行**加 `2026-12-06T13:54:59.8138295Z` 这样的前缀，所以锚点行在日志里并不贴左。第一版解析器只认贴左的行，结果本地直跑全绿、CI 日志里却一条都解析不出来——这种"只在 CI 坏"的分歧最难查。现在 `stripLogPrefix` 统一处理，且有断言用真实 CI 形态的输入锁住。
 
 ### 为什么 e2e 末尾有一行 `SUMMARY`
 
@@ -371,6 +372,8 @@ SUMMARY cases=86 fail=0 skip=0 gate=70 verdict=pass
 ```
 
 格式由 `tools/summary.mjs` 的 `formatSummary`/`parseSummary` 定义，键序固定、只含 ASCII。理由是上面第二条：逐条用例名是中文，日志一旦被转码就全 MISS，而"CI 没跑这些断言"和"抓取层把中文转坏了"在证据上无法区分。这行全是数字，任何编码往返都不失真，可作锚点——`verify.sh` 会额外核它存在、且 `verdict` 与退出码不矛盾（退出码 0 却 `verdict=fail` 直接判失败）。`skip=1` / `verdict=skip` 表示"根本没跑"，与"跑了并全过"在机器读层面区分得开。
+
+跳过分支没有断言闸门行（没跑就没有「断言数 N >= M」），所以 `check-summary.mjs` 只在这种分支跳过对账、改核「`skip=1` 且 `cases=0`」——否则本机每次必然的跳过都会被判成红灯，最后只能把校验关掉。
 
 > 它放在 `tools/` 而不是 `app/core/`：`app/core/**` 会被 `tools/fingerprint.mjs` 算进"参与构建的源"，那样改这一行就会触发"产物指纹不一致"的红灯，而 `index.html` 其实不受影响——那是假红。测试基础设施不该参与产物指纹，这条有断言锁着。
 
