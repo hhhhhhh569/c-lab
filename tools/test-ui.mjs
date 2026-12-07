@@ -649,13 +649,22 @@ initReference();
   const synced = [];
   const sp = initSortPanel({ sync: (s) => synced.push(s) });
 
-  /* ---- 本轮只做三个 O(n²) 算法 ---- */
-  eq("算法下拉只列三个 O(n²) 算法", $("sortAlgo").children.length, 3);
-  eq("下拉项恰好是 SORT_KEYS 里的三个", $("sortAlgo").children.map((c) => c.value),
+  /*
+   * 六种算法都必须能选。
+   *
+   * 这里曾经断言「下拉只有三个」——那不是进步，那是把三个已上线的算法
+   * 从界面上删掉了，而断言还把这个删减钉成了「正确」。现在的口径是：
+   * 下拉项 == SORT_KEYS == SORT_ALGOS，三者一个都不能少。
+   */
+  eq("算法下拉列出全部算法（不是「本轮子集」）", $("sortAlgo").children.length, SORT_ALGOS.length);
+  eq("下拉项与 SORT_KEYS 完全一致（含顺序）", $("sortAlgo").children.map((c) => c.value),
     SORT_KEYS.slice());
-  ok("六算法表里其余三个没进下拉",
-    SORT_ALGOS.filter((a) => SORT_KEYS.indexOf(a.key) === -1)
-      .every((a) => $("sortAlgo").children.map((c) => c.value).indexOf(a.key) === -1));
+  eq("SORT_KEYS 就是 SORT_ALGOS 的全部 key",
+    SORT_KEYS.slice().sort(), SORT_ALGOS.map((a) => a.key).sort());
+  ok("快排/归并/堆排都在下拉里（这是被误删过的三个，必须有回归断言）",
+    ["quick", "merge", "heap"].every((k) =>
+      $("sortAlgo").children.map((c) => c.value).indexOf(k) !== -1),
+    JSON.stringify($("sortAlgo").children.map((c) => c.value)));
 
   ok("初始就画出了柱子", byClass($("sortBars"), "bar").length > 0);
   eq("柱子数与数据量一致", byClass($("sortBars"), "bar").length, sp.state.n);
@@ -706,7 +715,7 @@ initReference();
   ok("换算法后仍能单步", Number($("sortFrameN").textContent) > 1);
   ok("换算法后 sync 把步号重置为 0",
     synced.length > 0 && synced[synced.length - 1].sstep === 0, JSON.stringify(synced));
-  /* 换算法后伪代码也跟着换：行数应与新算法一致（三个算法行数都是 5，靠首行文案区分） */
+  /* 换算法后伪代码也跟着换：首行文案要换成新算法的（行数六种都是 5，靠文案区分） */
   eq("换算法后伪代码首行换成插入排序的",
     byClass($("sortPseudo"), "pseudo-line")[0].textContent, PSEUDO_CODE.insertion[0]);
 
@@ -714,14 +723,20 @@ initReference();
   eq("setAlgo 已知算法返回 true", sp.setAlgo("selection", 5), true);
   eq("setAlgo 把算法切了过去", sp.algo, "selection");
   eq("setAlgo 复原了步骤号", sp.step, 5);
-  eq("setAlgo 拒绝未知算法", sp.setAlgo("quick", 0), false);
+  eq("setAlgo 拒绝未知算法", sp.setAlgo("nosuch", 0), false);
   eq("拒绝后算法没被改", sp.algo, "selection");
+  /* 被误删过的三个必须能被 setAlgo 复原（深链进得去），否则分享链接会退回默认算法 */
+  for (const k of ["quick", "merge", "heap"]) {
+    eq("setAlgo 能复原 " + k + "（被误删过，必须有回归断言）", sp.setAlgo(k, 3), true);
+    eq("setAlgo 复原后 algo 确实是 " + k, sp.algo, k);
+    eq("setAlgo 复原后步号是 3（" + k + "）", sp.step, 3);
+  }
   sp.setAlgo("selection", 99999);
   eq("越界步号被夹到最后一帧", sp.step, sp.frames - 1);
   sp.setAlgo("bubble", 0);
   eq("显式给 0 步落在开头", sp.step, 0);
 
-  /* ---- 三个算法在真实帧数据上的计数，与 core 同口径 ---- */
+  /* ---- 六种算法在真实帧数据上的计数，与 core 同口径 ---- */
   for (const key of SORT_KEYS) {
     sp.setAlgo(key, 0);
     const r = runSort(key, sp.state.values);
@@ -731,6 +746,11 @@ initReference();
     sp.setAlgo(key, r.frames.length - 1);
     eq("[" + key + "] 末帧比较次数 = core", Number($("sortCmpN").textContent), r.compares);
     eq("[" + key + "] 末帧交换+写入 = core", Number($("sortSwapN").textContent), r.swaps + r.writes);
+    /* 六种算法都有伪代码：不能出现「能选但高亮区是空的」 */
+    ok("[" + key + "] 有伪代码行可高亮", byClass($("sortPseudo"), "pseudo-line").length > 0);
+    ok("[" + key + "] 末帧至少高亮了一行（有动画就有行号）",
+      byClass($("sortPseudo"), "pseudo-line").some((e) => e.classList.contains("cur")),
+      key);
   }
 
   // 数据量加减
@@ -740,16 +760,22 @@ initReference();
   $("sortSize1").click();
   eq("减数据量后回到原值", sp.state.n, n1);
 
-  // 三个算法对比：表头 5 列，行数 = 本轮三个算法
+  // 六算法对比：表头 5 列，行数 = 全部算法
   $("sortBenchN").value = "40";
   $("sortBenchRun").click();
   const bench = $("sortBench").children[0];
   const bs = tableShape(bench);
   eq("对比表表头 5 列", bs.headers, 5);
-  eq("对比表行数 = 三个算法", bs.rows.length, 3);
+  eq("对比表行数 = 全部算法（6 行，一行都不能少）", bs.rows.length, SORT_ALGOS.length);
   ok("对比表每行格数 == 表头", bs.rows.every((n) => n === bs.headers), JSON.stringify(bs.rows));
+  ok("对比表列出了快排/归并/堆排（被误删过的三行必须有回归断言）",
+    ["快速排序", "二路归并排序", "堆排序"].every((name) =>
+      bench.all().some((e) => e.textContent === name)),
+    JSON.stringify(bench.all().map((e) => e.textContent).slice(0, 40)));
   eq("对比表里稳定标注数", bench.all().filter((e) => e.className === "stable").length,
-    SORT_ALGOS.filter((a) => a.stable && SORT_KEYS.indexOf(a.key) !== -1).length);
+    SORT_ALGOS.filter((a) => a.stable).length);
+  eq("对比表里不稳定标注数", bench.all().filter((e) => e.className === "unstable").length,
+    SORT_ALGOS.filter((a) => !a.stable).length);
   ok("对比表给出结论", $("sortBench").innerHTML.indexOf("比较最少的是") !== -1);
   ok("对比表说明了选择的比较次数恒为 n(n-1)/2",
     $("sortBench").innerHTML.indexOf("n(n-1)/2") !== -1);

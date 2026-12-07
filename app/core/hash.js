@@ -31,11 +31,16 @@ export const PANELS = [
 /**
  * 排序页支持写进 hash 的算法 key。
  *
- * 本轮只做三个 O(n²) 算法；白名单同时起两个作用：
+ * 与 core/sortalgo.js 的 SORT_ALGOS 顺序一致，由断言锁死两边同步。
+ * 白名单的作用是两个：
  *   1) 乱写的 #panel=sort&sort=xxx 被丢掉，不会让 UI 进未知状态；
- *   2) 与 core/sortalgo.js 的 SORT_KEYS 由断言锁死，加算法时两边必须同步。
+ *   2) 加/删算法时两处必须一起改，漏改会被断言抓住。
+ *
+ * 注意（血的教训）：这里曾经只留三个 O(n²) 算法，把已经上线的快排/归并/堆排
+ * 从下拉框和对比表里一起裁掉了——那不是「本轮只做三个」，那是下架三个功能。
+ * 白名单只该拒绝「不认识的 key」，不该用来表达「本轮范围」。
  */
-export const SORT_KEYS = ["bubble", "selection", "insertion"];
+export const SORT_KEYS = ["bubble", "selection", "insertion", "quick", "merge", "heap"];
 
 /**
  * 状态的全部合法键。

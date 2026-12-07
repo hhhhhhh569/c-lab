@@ -199,17 +199,24 @@ try {
   await page.locator("body").press("Enter");
   eq("按 Enter 后该题被作答", await page.locator(".qbox").first().locator(".opt[disabled]").count(), 4);
 
-  /* ---------- 5. 排序动画（本轮只做三个 O(n²) 算法） ---------- */
+  /* ---------- 5. 排序动画（六种算法全都在） ---------- */
   await page.locator('.tab[data-panel="sort"]').click();
   ok("排序面板渲染出柱子", await page.locator("#sortBars .bar").count() > 0);
   const f0 = await page.locator("#sortFrameN").textContent();
   ok("排序录到了多帧", Number(f0) > 1, f0);
 
-  // 下拉里只该有三个算法：本轮刻意不上六种
-  eq("排序算法下拉只有三个", await page.locator("#sortAlgo option").count(), 3);
+  /*
+   * 六种算法都必须在下拉里。
+   * 这里曾断言「只有三个」——那个断言把「误删三个已上线算法」钉成了正确行为。
+   */
+  eq("排序算法下拉列出六种算法", await page.locator("#sortAlgo option").count(), 6);
   eq("下拉项顺序与 core 的 SORT_KEYS 一致",
     await page.locator("#sortAlgo option").evaluateAll((os) => os.map((o) => o.value)),
-    ["bubble", "selection", "insertion"]);
+    ["bubble", "selection", "insertion", "quick", "merge", "heap"]);
+  ok("快排/归并/堆排都在下拉里（被误删过的三个）",
+    ["quick", "merge", "heap"].every((k) => page.url() !== null) &&
+    (await page.locator("#sortAlgo option").evaluateAll((os) => os.map((o) => o.value)))
+      .filter((v) => ["quick", "merge", "heap"].indexOf(v) !== -1).length === 3);
 
   // 伪代码：渲染出来，且同一时刻只有一行高亮
   ok("伪代码渲染出行", await page.locator("#sortPseudo .pseudo-line").count() >= 3);
@@ -220,8 +227,28 @@ try {
     String(await page.locator("#sortPseudo .pseudo-line.cur").count()));
 
   await page.locator("#sortBenchRun").click();
-  eq("三个算法对比表有 3 行", await page.locator("#sortBench tbody tr").count(), 3);
+  eq("六算法对比表有 6 行", await page.locator("#sortBench tbody tr").count(), 6);
   eq("对比表表头 5 列", await page.locator("#sortBench thead th").count(), 5);
+
+  /*
+   * 被误删过的三个算法：在真实浏览器里逐个切过去，确认
+   * ① 能选中 ② 有帧（真动画，不是空壳）③ 伪代码有高亮行。
+   * 只断言「下拉里有 6 项」是不够的——选项在而动画不来正是最坑的形态。
+   */
+  for (const k of ["quick", "merge", "heap"]) {
+    await page.locator("#sortAlgo").selectOption(k);
+    await page.waitForTimeout(120);
+    eq("切到 " + k + " 后下拉确实是它",
+      await page.locator("#sortAlgo").inputValue(), k);
+    ok("[" + k + "] 有帧（确实在跑，不是空壳）",
+      Number(await page.locator("#sortFrameN").textContent()) > 1);
+    await page.locator("#sStepNext").click();
+    await page.waitForTimeout(60);
+    ok("[" + k + "] 单步后有一行伪代码高亮（有动画就有行号）",
+      await page.locator("#sortPseudo .pseudo-line.cur").count() === 1);
+  }
+  await page.locator("#sortAlgo").selectOption("bubble");
+  await page.waitForTimeout(100);
 
   /* ---------- 6. P3：树遍历 ---------- */
   await page.locator('.tab[data-panel="tree"]').click();
@@ -607,12 +634,28 @@ try {
     eq("深链把步骤号复原成 5",
       await page.evaluate(() => window.__clab.sortPanel.step), 5);
 
-    // 未知算法不能让页面进未知状态
-    await page.goto(PAGE + "#panel=sort&sort=quick");
+    /*
+     * 三个被误删过的算法：深链必须能复原算法 + 步骤号。
+     * 只验插入排序不够——它们曾经连下拉项都没有，链接自然无从复原。
+     */
+    for (const k of ["quick", "merge", "heap"]) {
+      await page.goto(PAGE + "#panel=sort&sort=" + k + "&sstep=4");
+      await page.waitForTimeout(220);
+      eq("深链把算法复原成 " + k,
+        await page.locator("#sortAlgo").inputValue(), k);
+      eq("深链把步骤号复原成 4（" + k + "）",
+        await page.evaluate(() => window.__clab.sortPanel.step), 4);
+      ok("深链落点上伪代码有高亮（" + k + "）",
+        await page.locator("#sortPseudo .pseudo-line.cur").count() === 1);
+    }
+
+    // 未知算法不能让页面进未知状态（用真正不存在的 key，不能拿 quick 当非法值）
+    await page.goto(PAGE + "#panel=sort&sort=nosuch");
     await page.waitForTimeout(200);
-    ok("未知算法被忽略（不上六种里的快排）",
-      (await page.locator("#sortAlgo option").count()) === 3 &&
-      (await page.evaluate(() => window.__clab.sortPanel.algo)) !== "quick");
+    ok("未知算法被忽略，落回默认算法",
+      (await page.locator("#sortAlgo option").count()) === 6 &&
+      (await page.evaluate(() => window.__clab.sortPanel.algo)) !== "nosuch",
+      String(await page.evaluate(() => window.__clab.sortPanel.algo)));
   }
 
   /* ---------- 17b. 自动播放的暂停键（真实浏览器里也验一遍） ---------- */

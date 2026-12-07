@@ -24,7 +24,7 @@ import {
   hasCycleOp, mergeOp, removeNthOp
 } from "../app/core/list.js";
 import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip, SORT_KEYS } from "../app/core/hash.js";
-import { runSort, SORT_ALGOS, PSEUDO_CODE } from "../app/core/sortalgo.js";
+import { runSort, SORT_ALGOS, PSEUDO_CODE, buildFrames } from "../app/core/sortalgo.js";
 import {
   MARKS, MARK_KEYS, markLabel, resolveStep, animForTopic, topicForAnim,
   animStateForTopic, quizStateForTopic, OPS, OP_LABEL
@@ -935,8 +935,16 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     parseHash("#panel=sort&sort=bubble&sstep=0").sstep, 0);
   eq("buildHash 写出 sstep=0（不能因为 0 是假值就省略）",
     buildHash({ panel: "sort", sort: "bubble", sstep: 0 }), "panel=sort&sort=bubble&sstep=0");
-  eq("未知算法被白名单丢掉", parseHash("#panel=sort&sort=quick").sort, null);
-  eq("未知算法不会写进 hash", buildHash({ panel: "sort", sort: "quick" }), "panel=sort");
+  /*
+   * 白名单校验只能用「真的不存在」的 key。
+   * 这里原本拿 "quick" 当非法值 —— 恢复六种算法后它变成合法的了，断言当场红。
+   * 换成明显不存在的值，并顺手断言六个真实算法都能进 hash（防止再被裁掉）。
+   */
+  eq("未知算法被白名单丢掉", parseHash("#panel=sort&sort=nosuch").sort, null);
+  eq("未知算法不会写进 hash", buildHash({ panel: "sort", sort: "nosuch" }), "panel=sort");
+  ok("六个真实算法都能进 hash（白名单不该用来表达「本轮范围」）",
+    ["bubble", "selection", "insertion", "quick", "merge", "heap"]
+      .every((k) => parseHash("#panel=sort&sort=" + k).sort === k));
   eq("坏 sstep 被丢掉", parseHash("#panel=sort&sstep=abc").sstep, null);
 
   // 离开排序页必须清掉这两个字段，否则地址栏自相矛盾
@@ -1279,20 +1287,65 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
    * 其中 insertion/含重复 一处我曾把 9/10 算成 7/8（忘了「比完仍要写入」那一笔），
    * 回查后确认是实现对、手算错，才定下现在这个值。
    */
+  /*
+   * 稳定性必须真跑，不能只看「排完是不是升序」。
+   *
+   * 做法：把元素包装成「值 + 原始下标」的对象，valueOf() 只暴露值，
+   * 于是算法照常用 < / > 比较（它看不见下标），而交换/写入搬运的是对象本身。
+   * 排完后检查同值元素的原始下标是否仍然递增——这才叫相对次序不变。
+   */
+  const isStable = (key) => {
+    const algo = SORT_ALGOS.find((a) => a.key === key);
+    if (!algo) return null;
+    const base = [2, 1, 2, 1, 2];
+    const tagged = base.map((v, i) => ({ v: v, i: i, valueOf: function () { return this.v; } }));
+    const ops = Array.from(algo.make(tagged.slice()));
+    // 用 buildFrames 应用操作：快排/归并/堆排的生成器是在自己的副本上工作，
+    // 光看生成器内部数组拿不到最终顺序，必须走「操作 → 帧」这条通路。
+    const frames = buildFrames(tagged, ops);
+    const finalArr = frames[frames.length - 1].arr;
+    for (let x = 1; x < finalArr.length; x++) {
+      const prev = finalArr[x - 1], cur = finalArr[x];
+      if (prev.v === cur.v && prev.i > cur.i) return false;
+    }
+    return true;
+  };
+
+  const demoValues = (n) => Array.from({ length: n }, (_, i) => n - i);
+
   const CASES = [
-    { name: "空数组", a: [], want: { bubble: [0, 0, 0], selection: [0, 0, 0], insertion: [0, 0, 0] } },
-    { name: "单元素", a: [7], want: { bubble: [0, 0, 0], selection: [0, 0, 0], insertion: [0, 0, 0] } },
-    { name: "已有序", a: [1, 2, 3, 4], want: { bubble: [3, 0, 0], selection: [6, 0, 0], insertion: [3, 0, 3] } },
-    { name: "逆序", a: [4, 3, 2, 1], want: { bubble: [6, 6, 0], selection: [6, 2, 0], insertion: [6, 0, 9] } },
-    { name: "含重复", a: [3, 1, 3, 2, 1], want: { bubble: [10, 6, 0], selection: [10, 3, 0], insertion: [9, 0, 10] } }
+    {
+      name: "空数组", a: [],
+      want: { bubble: [0, 0, 0], selection: [0, 0, 0], insertion: [0, 0, 0], quick: [0, 0, 0], merge: [0, 0, 0], heap: [0, 0, 0] }
+    },
+    {
+      name: "单元素", a: [7],
+      want: { bubble: [0, 0, 0], selection: [0, 0, 0], insertion: [0, 0, 0], quick: [0, 0, 0], merge: [0, 0, 0], heap: [0, 0, 0] }
+    },
+    {
+      name: "已有序", a: [1, 2, 3, 4],
+      want: { bubble: [3, 0, 0], selection: [6, 0, 0], insertion: [3, 0, 3], quick: [6, 3, 0], merge: [4, 0, 8], heap: [7, 8, 0] }
+    },
+    {
+      name: "逆序", a: [4, 3, 2, 1],
+      want: { bubble: [6, 6, 0], selection: [6, 2, 0], insertion: [6, 0, 9], quick: [6, 3, 0], merge: [4, 0, 8], heap: [6, 4, 0] }
+    },
+    {
+      name: "含重复", a: [3, 1, 3, 2, 1],
+      want: { bubble: [10, 6, 0], selection: [10, 3, 0], insertion: [9, 0, 10], quick: [8, 4, 0], merge: [7, 0, 12], heap: [9, 7, 0] }
+    }
   ];
 
-  const KEYS = ["bubble", "selection", "insertion"];
+  /* 六个算法都在这张表里。少写一个 key，下面的循环就会静默漏测一个算法。 */
+  const KEYS = ["bubble", "selection", "insertion", "quick", "merge", "heap"];
+  eq("计数表覆盖了 SORT_ALGOS 的全部算法",
+    KEYS.slice().sort(), SORT_ALGOS.map((a) => a.key).sort());
 
   for (const key of KEYS) {
     for (const c of CASES) {
       const r = runSort(key, c.a);
       const want = c.want[key];
+      if (!want) { ok("计数表缺 " + key + " / " + c.name, false); continue; }
       eq("排序计数 " + key + " / " + c.name + " = [比较, 交换, 写入]",
         [r.compares, r.swaps, r.writes], want);
       // 顺带确认它真的排好了：计数对但结果错说明手算表和实现都错了同一个地方
@@ -1315,14 +1368,37 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     runSort("insertion", [1, 2, 3, 4, 5, 6]).compares === 5,
     String(runSort("insertion", [1, 2, 3, 4, 5, 6]).compares));
 
-  ok("三个算法都是稳定排序（相同值的相对次序不变）",
-    KEYS.every((k) => {
-      const r = runSort(k, [2, 1, 2, 1, 2]);
-      return JSON.stringify(r.sorted) === JSON.stringify([1, 1, 2, 2, 2]);
-    }));
+  ok("归并排序的写入数恒为 n·ceil(log2 n) 这一量级（n=4 时 8 次、n=8 时 24 次）",
+    [4, 8].map((n) => runSort("merge", demoValues(n)).writes).join(",") === "8,24",
+    [4, 8].map((n) => runSort("merge", demoValues(n)).writes).join(","));
+
+  /*
+   * 真·稳定性检查。
+   *
+   * 旧版这条写的是「把 [2,1,2,1,2] 排完等于 [1,1,2,2,2]」——那是**结果正确性**，
+   * 任何正确排序都成立，跟稳定性无关（选择排序不不稳定，旧版也照样绿）。
+   * 这里改成用「值 + 原始下标」的标记串验证：稳定排序里相同值的相对次序必须不变。
+   */
+  const stableKeys = SORT_ALGOS.filter((a) => a.stable).map((a) => a.key);
+  const unstableKeys = SORT_ALGOS.filter((a) => !a.stable).map((a) => a.key);
+  eq("稳定/不稳定的划分与教材一致",
+    { stable: stableKeys.slice().sort(), unstable: unstableKeys.slice().sort() },
+    {
+      stable: ["bubble", "insertion", "merge"],
+      unstable: ["heap", "quick", "selection"]
+    });
+
+  ok("标记为稳定的三个算法，相同值的相对次序确实不变（真跑稳定性，不是只看排序结果）",
+    ["bubble", "insertion", "merge"].every((k) => isStable(k)));
+
+  ok("标记为不稳定的算法里，至少有一个能构造出相对次序被打乱的输入" +
+    "（否则 stable:false 就是没验证过的标签）",
+    ["selection", "quick", "heap"].some((k) => !isStable(k)));
 
   /* ---- 每帧都带伪代码行号，且行号不超过该算法伪代码的行数 ---- */
   for (const key of KEYS) {
+    ok("[" + key + "] 有伪代码表（没有就等于界面上永远不亮）",
+      Array.isArray(PSEUDO_CODE[key]) && PSEUDO_CODE[key].length > 0);
     const r = runSort(key, [3, 1, 2]);
     const lines = PSEUDO_CODE[key].length;
     ok("[" + key + "] 每个非初始帧都带合法伪代码行号",
@@ -1331,7 +1407,6 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
       JSON.stringify(r.frames.map((f) => f.line)));
     ok("[" + key + "] 至少有一帧带行号（否则 UI 永远不高亮）",
       r.frames.some((f) => typeof f.line === "number" && f.line > 0));
-    eq("[" + key + "] 伪代码行数与算法共用一张表", lines, PSEUDO_CODE[key].length);
   }
 
   /* ---- 伪代码行号必须真的落在「那类操作」上，不能随便给 ---- */
@@ -1341,11 +1416,25 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   eq("冒泡的交换帧行号 = 4", swapFrame && swapFrame.line, 4);
   eq("冒泡的比较帧行号 = 3", cmpFrame && cmpFrame.line, 3);
 
-  /* ---- SORT_KEYS（hash 白名单）与页面三个算法必须一致 ---- */
-  eq("hash 里的 sort 白名单正好是这三个算法",
-    SORT_KEYS.slice().sort(), KEYS.slice().sort());
-  ok("每个 SORT_KEY 在 SORT_ALGOS 里都存在",
+  /* --- 快排：基准帧要指到「选基准」那一行，不只比较/交换有行号 --- */
+  const qf = runSort("quick", [3, 1, 2]);
+  const pivotFrame = qf.frames.find((f) => f.kind === "pivot");
+  ok("快排有基准帧且行号指向「选基准」那行",
+    !!pivotFrame && pivotFrame.line === 2, JSON.stringify(pivotFrame && pivotFrame.line));
+
+  /* --- 归并：写入帧要指到「写回」那一行 --- */
+  const mf = runSort("merge", [2, 1]);
+  const mWrite = mf.frames.find((f) => f.kind === "write");
+  ok("归并的写入帧行号指向「写回」", !!mWrite && mWrite.line === 4,
+    JSON.stringify(mWrite && mWrite.line));
+
+  /* ---- SORT_KEYS（hash 白名单）与页面算法必须一致 ---- */
+  eq("hash 里的 sort 白名单与 SORT_ALGOS 完全一致（不是「本轮子集」）",
+    SORT_KEYS.slice().sort(), SORT_ALGOS.map((a) => a.key).sort());
+  ok("白名单里的每个 key 在 SORT_ALGOS 里都存在",
     SORT_KEYS.every((k) => SORT_ALGOS.some((a) => a.key === k)));
+  ok("SORT_ALGOS 里每个算法都能写进 hash（否则界面能选、链接存不下）",
+    SORT_ALGOS.every((a) => SORT_KEYS.indexOf(a.key) !== -1));
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

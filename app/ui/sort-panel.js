@@ -2,8 +2,8 @@
  * 排序动画面板：把 core/sortalgo.js 的帧画成柱状图。
  *
  * 复用链表那套思路：core 把过程录成「帧」，UI 只负责按 index 画。
- * 本页只做三个 O(n²) 算法（冒泡 / 插入 / 选择）——一次上六种会让
- * 「伪代码逐行对应」这件事没法做扎实。
+ * 六种算法共用同一个单步执行器——没有「只在对比表里出现、点了却没有动画」
+ * 的第二种形态，所以本页不需要额外的「仅对比表」标注。
  *
  * 写 hash 不在这里做：面板通过注入的 sync(state) 走 router.sync，
  * 全站仍然只有 router 一条写路径。
@@ -15,8 +15,13 @@ import { SORT_KEYS } from "../core/hash.js";
 const MIN_N = 8;
 const MAX_N = 60;
 
-/** 本页只列这三个；SORT_ALGOS 里其余算法留给「算法对比」卡，不进动画页签。 */
-const PAGE_ALGOS = SORT_ALGOS.filter((a) => SORT_KEYS.indexOf(a.key) !== -1);
+/**
+ * 下拉与对比表都从 SORT_KEYS 推导，而不是各写一份清单。
+ * 一份数据源 = 不会出现「下拉有六项、对比表只有三行」这种半一致。
+ */
+const PAGE_ALGOS = SORT_KEYS
+  .map((k) => SORT_ALGOS.find((a) => a.key === k))
+  .filter(Boolean);
 
 export function initSortPanel(hooks) {
   const hk = hooks || {};

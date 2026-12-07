@@ -97,6 +97,27 @@ export const PSEUDO_CODE = {
     "  while j >= 0: 比较 a[j], key",
     "    if a[j] > key: a[j+1] = a[j]；j--",
     "  a[j+1] = key"
+  ],
+  quick: [
+    "qs(lo, hi)：lo >= hi 则返回（单元素直接标记就位）",
+    "pivot = a[hi]（取最右为基准）",
+    "for j = lo .. hi-1: 比较 a[j] 与 pivot",
+    "  if a[j] < pivot: 交换 a[store], a[j]；store++",
+    "交换 a[store], a[hi]；a[store] 就位；递归 qs(lo, store-1)、qs(store+1, hi)"
+  ],
+  merge: [
+    "ms(lo, hi)：lo >= hi 则返回",
+    "mid = (lo+hi)/2；递归 ms(lo,mid)、ms(mid+1,hi)",
+    "双指针比较 buf[i] 与 buf[j]",
+    "把较小者写回 a[k]；k++",
+    "归并完成后标记 a[0..n-1] 全部就位"
+  ],
+  heap: [
+    "for i = n/2-1 .. 0: 自底向上建大顶堆（siftDown）",
+    "siftDown：largest = root（比较左右孩子）",
+    "  比较孩子与 largest，更新 largest",
+    "  若 largest != root：交换，继续下沉",
+    "for end = n-1 .. 1: 交换 a[0], a[end]；a[end] 就位；siftDown(0, end-1)"
   ]
 };
 
@@ -108,25 +129,25 @@ export function* quickSort(a) {
 
   function* qs(lo, hi) {
     if (lo >= hi) {
-      if (lo === hi) yield { type: "sorted", i: lo };
+      if (lo === hi) yield { type: "sorted", i: lo, line: 1 };
       return;
     }
     const pivot = arr[hi];
-    yield { type: "pivot", i: hi };
+    yield { type: "pivot", i: hi, line: 2 };
     let store = lo;
     for (let j = lo; j < hi; j++) {
-      yield { type: "compare", i: j, j: hi };
+      yield { type: "compare", i: j, j: hi, line: 3 };
       if (arr[j] < pivot) {
         if (store !== j) {
           [arr[store], arr[j]] = [arr[j], arr[store]];
-          yield { type: "swap", i: store, j };
+          yield { type: "swap", i: store, j, line: 4 };
         }
         store++;
       }
     }
     [arr[store], arr[hi]] = [arr[hi], arr[store]];
-    yield { type: "swap", i: store, j: hi };
-    yield { type: "sorted", i: store };
+    yield { type: "swap", i: store, j: hi, line: 5 };
+    yield { type: "sorted", i: store, line: 5 };
     yield* qs(lo, store - 1);
     yield* qs(store + 1, hi);
   }
@@ -149,21 +170,21 @@ export function* mergeSort(a) {
     let i = 0, j = mid + 1 - lo, k = lo;
     const leftEnd = mid + 1 - lo, rightEnd = hi + 1 - lo;
     while (i < leftEnd && j < rightEnd) {
-      yield { type: "compare", i: lo + i, j: lo + j };
+      yield { type: "compare", i: lo + i, j: lo + j, line: 3 };
       if (buf[i] <= buf[j]) {
         arr[k] = buf[i++];
       } else {
         arr[k] = buf[j++];
       }
-      yield { type: "write", i: k, value: arr[k] };
+      yield { type: "write", i: k, value: arr[k], line: 4 };
       k++;
     }
-    while (i < leftEnd) { arr[k] = buf[i++]; yield { type: "write", i: k, value: arr[k] }; k++; }
-    while (j < rightEnd) { arr[k] = buf[j++]; yield { type: "write", i: k, value: arr[k] }; k++; }
+    while (i < leftEnd) { arr[k] = buf[i++]; yield { type: "write", i: k, value: arr[k], line: 4 }; k++; }
+    while (j < rightEnd) { arr[k] = buf[j++]; yield { type: "write", i: k, value: arr[k], line: 4 }; k++; }
   }
 
   yield* ms(0, n - 1);
-  for (let i = 0; i < n; i++) yield { type: "sorted", i };
+  for (let i = 0; i < n; i++) yield { type: "sorted", i, line: 5 };
 }
 
 /** 堆排序（大顶堆）。 */
@@ -177,16 +198,16 @@ export function* heapSort(a) {
       const l = 2 * root + 1;
       const r = 2 * root + 2;
       if (l <= end) {
-        yield { type: "compare", i: l, j: largest };
+        yield { type: "compare", i: l, j: largest, line: 3 };
         if (arr[l] > arr[largest]) largest = l;
       }
       if (r <= end) {
-        yield { type: "compare", i: r, j: largest };
+        yield { type: "compare", i: r, j: largest, line: 3 };
         if (arr[r] > arr[largest]) largest = r;
       }
       if (largest === root) return;
       [arr[root], arr[largest]] = [arr[largest], arr[root]];
-      yield { type: "swap", i: root, j: largest };
+      yield { type: "swap", i: root, j: largest, line: 4 };
       root = largest;
     }
   }
@@ -194,11 +215,11 @@ export function* heapSort(a) {
   for (let i = Math.floor(n / 2) - 1; i >= 0; i--) yield* siftDown(i, n - 1);
   for (let end = n - 1; end > 0; end--) {
     [arr[0], arr[end]] = [arr[end], arr[0]];
-    yield { type: "swap", i: 0, j: end };
-    yield { type: "sorted", i: end };
+    yield { type: "swap", i: 0, j: end, line: 5 };
+    yield { type: "sorted", i: end, line: 5 };
     yield* siftDown(0, end - 1);
   }
-  if (n > 0) yield { type: "sorted", i: 0 };
+  if (n > 0) yield { type: "sorted", i: 0, line: 5 };
 }
 
 export const SORT_ALGOS = [

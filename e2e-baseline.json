@@ -6,12 +6,13 @@
     "校验：tools/check-baseline.mjs 会拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 读取本文件的 minCases 作为闸门下界。"
   ],
-  "minCases": 100,
-  "minE2ECases": 100,
+  "minCases": 120,
+  "minE2ECases": 120,
   "updatedAt": "2026-12-07",
   "history": [
     { "date": "2026-12-06", "minCases": 70, "note": "断言闸门首次落地" },
     { "date": "2026-12-06", "minCases": 86, "note": "双向联动 + 播放暂停 + a11y" },
-    { "date": "2026-12-07", "minCases": 100, "note": "排序可视化：三算法、伪代码、hash 复原" }
+    { "date": "2026-12-07", "minCases": 100, "note": "排序可视化：三算法、伪代码、hash 复原" },
+    { "date": "2026-12-07", "minCases": 120, "note": "恢复快排/归并/堆排：六算法下拉与对比表、深链复原、稳定性真跑" }
   ]
 }
