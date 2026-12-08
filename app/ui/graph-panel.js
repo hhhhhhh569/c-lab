@@ -252,8 +252,24 @@ export function initGraphPanel(hooks) {
   function paint() {
     const step = state.steps[state.at] || null;
     paintGraph(step);
-    if (state.repr === "list") paintList(step);
-    else paintMatrix(step);
+    /*
+     * 两种表示法**互斥显示**：只渲染当前那种，并显式隐藏另一种。
+     * 只做「渲染哪一种」是不够的——另一个容器里还留着上一次的 DOM，
+     * 结果是矩阵和邻接表同时挂在页面上，而且矩阵是旧步骤的内容（看起来像没联动）。
+     * 所以这里除了渲染，还要把另一半清空并加 hidden。
+     */
+    const showMatrix = state.repr !== "list";
+    if (showMatrix) {
+      paintMatrix(step);
+      listBox.innerHTML = "";
+      listBox.classList.add("hidden");
+      matrixBox.classList.remove("hidden");
+    } else {
+      paintList(step);
+      matrixBox.innerHTML = "";
+      matrixBox.classList.add("hidden");
+      listBox.classList.remove("hidden");
+    }
 
     const total = state.steps.length;
     stepInfo.textContent = total ? "第 " + (state.at + 1) + " / " + total + " 步" : "（没有步骤）";

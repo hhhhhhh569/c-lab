@@ -38,10 +38,10 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
   # CI 结论：/repos/hhhhhhh569/c-lab/actions/runs?per_page=1 → status=completed 且 conclusion=success
   ```
   撰写时快照（2026-12-08）：commit `9f16482`、run 47821331967（build-and-deploy）verify/build/deploy 三 job 全 success；此后 AGENTS.md 已单独提交两次，**以命令输出为准**。
-- **产物**：`index.html` 233620 字节，源码指纹 `859e28801807a5552ff89c1a41687ce7`（47 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
+- **产物**：`index.html` 233764 字节，源码指纹 `0f2d9efad441bbbba692bfb2db8f7f90`（47 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
 - **排序页**：**6 种算法全部可用**——冒泡 / 简单选择 / 直接插入 / 快速 / 二路归并 / 堆排序。下拉 6 项、对比表 6 行，全部走同一套单步执行器（柱状图 + 伪代码当前行高亮 + 比较/交换写入计数 + hash 复原）
 - **图页**：**BFS / DFS 两种遍历 + 邻接矩阵 / 邻接表两种表示法**。固定 6 结点图（边 `0-1,0-2,1-3,2-3,3-4,4-5`），坐标写死不做力导向；邻接点按编号升序访问、DFS 用递归 BFS 用队列，两条约定写在 `app/core/graph.js` 头部注释里并被断言锁死。BFS 从 0 出发 = `[0,1,2,3,4,5]`、DFS = `[0,1,3,2,4,5]`（精确到序列，不是「访问过」）。步骤数组每步带 当前结点/已访问序列/队列或递归栈/高亮边/伪代码行号；单步、自动播放（再点即暂停）、回到开头；矩阵与表的对应行/桶随当前结点高亮。hash 四字段 `gstart/galgo/grep/gstep` 全走 `router.go`，刷新可复原
-- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 166`，实际跑出 **166** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
+- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 168`，实际跑出 **168** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
 - **本轮注意**：基准已从仓库根迁到 `tools/`；根目录若再冒出 `e2e-baseline.json` 会被 `check-baseline.mjs` 直接判红（两份基准等于没有基准）
 - **图页的两个断言口径**：① 访问序列必须**逐项精确比对**（`[0,1,2,3,4,5]` / `[0,1,3,2,4,5]`），不接受「访问过」这类模糊断言；② 除从 0 出发外，另有「从叶子 5 出发」与「7 结点含孤立点 6 号」两组用例（孤立点从它出发只能访问它自己，从 0 出发则永远到不了它）。改 `app/core/graph.js` 的遍历顺序或数据里的边，这几条会立刻红——它们就是用来锁「实现与注释一致」的
 

@@ -963,6 +963,21 @@ initReference();
   eq("结点 0 的桶是 [1, 2]（升序）",
     byClass(buckets[0], "adj-chip").map((c) => c.textContent), ["1", "2"]);
 
+  /*
+   * 两种表示法必须**互斥显示**：切到邻接表时矩阵要清空并隐藏，反过来也一样。
+   * 曾经只做「渲染哪一种」，另一半容器里的旧 DOM 还留着 —— 页面上两种表示法
+   * 同时挂着，而且矩阵停留在一个旧步骤上，看起来像「高亮没联动」。
+   */
+  ok("切到邻接表时矩阵容器被隐藏", $("graphMatrix").classList.contains("hidden"));
+  eq("切到邻接表时矩阵容器被清空（不留旧步骤的 DOM）", $("graphMatrix").children.length, 0);
+  ok("切到邻接表时邻接表容器可见", !$("graphList").classList.contains("hidden"));
+  gp.setRepr("matrix");
+  ok("切回矩阵时邻接表容器被隐藏", $("graphList").classList.contains("hidden"));
+  eq("切回矩阵时邻接表容器被清空", $("graphList").children.length, 0);
+  ok("切回矩阵时矩阵容器可见", !$("graphMatrix").classList.contains("hidden"));
+  eq("切回矩阵后矩阵又被渲染出来", $("graphMatrix").children.length, 1);
+  gp.setRepr("list");
+
   /* 桶里不该有已访问邻居？——不，被访问过的邻居仍要显示（它还是邻居），
      只是淡色标出来。这里断言「已访问的邻居被标了 visited 类」 */
   ok("邻接表里已访问的邻居被标出来（不是消失）", (() => {

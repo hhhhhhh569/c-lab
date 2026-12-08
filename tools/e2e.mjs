@@ -790,6 +790,16 @@ try {
     await page.locator("#graphRepr").selectOption("list");
     await page.waitForTimeout(150);
     eq("切到邻接表后渲染出 6 个桶", await page.locator("#graphList .adj-bucket").count(), 6);
+    /*
+     * 两种表示法必须真的互斥显示。这一条是补的：曾经只做「渲染哪一种」，
+     * 另一个容器的旧 DOM 还留着 —— 页面上矩阵与邻接表同时出现，
+     * 而且矩阵停在旧步骤上，看起来像「高亮没跟上」。桩上能查 classList，
+     * 但「实际占没占版面」只有真实浏览器算得准，所以在这里再钉一次。
+     */
+    eq("切到邻接表后矩阵表格不再渲染（0 张表）",
+      await page.locator("#graphMatrix table").count(), 0);
+    eq("切到邻接表后页面上可见的表格只有邻接表自己的（0 张矩阵表）",
+      await page.locator("#graphMatrix:not(.hidden)").count(), 0);
     eq("邻接表里第 0 个桶的邻居是 1,2",
       await page.locator("#graphList .adj-bucket").first().locator(".adj-chip").allTextContents(),
       ["1", "2"]);

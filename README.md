@@ -341,7 +341,7 @@ node tools/e2e.mjs              # E2E：真实浏览器 file:// 打开 → 答�
 >
 > **E2E 的输出必须始终回显**：`verify.sh` 会把 `e2e.mjs` 的逐条用例结果全部打出来（`[OK]`/`[FAIL]`/`[SKIP]` 之外还有每一行断言），而不是只印一个汇总字样。这一条是有来由的：CI 日志里曾经只有 `===== E2E =====` 紧跟 `[OK] e2e`、**一条用例行都没有**，于是「这步到底跑了哪些断言」在日志里无法查证——汇总字样会被脚本 bug、空跑或写错的条件骗过去，逐条用例不会。
 >
-> **E2E 还带一道「跑够了吗」的闸门**：`e2e.mjs` 统计实际执行的断言条数，结尾断言 `cases >= MIN_CASES`（下界取自 `tools/e2e-baseline.json`，当前 166），并把条数写进成功行的文字里。所以「0 用例通过」「断言被删掉大半仍通过」都会变成红灯。
+> **E2E 还带一道「跑够了吗」的闸门**：`e2e.mjs` 统计实际执行的断言条数，结尾断言 `cases >= MIN_CASES`（下界取自 `tools/e2e-baseline.json`，当前 168），并把条数写进成功行的文字里。所以「0 用例通过」「断言被删掉大半仍通过」都会变成红灯。
 
 ## 源码结构与构建
 
@@ -410,7 +410,7 @@ node tools/check-build.mjs   # 校验「产物是否等于重建结果」
 `tools/e2e.mjs` 最后会打一行纯 ASCII 的机器可读汇总：
 
 ```
-SUMMARY cases=166 fail=0 skip=0 gate=166 verdict=pass
+SUMMARY cases=168 fail=0 skip=0 gate=168 verdict=pass
 ```
 
 格式由 `tools/summary.mjs` 的 `formatSummary`/`parseSummary` 定义，键序固定、只含 ASCII。理由是上面第二条：逐条用例名是中文，日志一旦被转码就全 MISS，而"CI 没跑这些断言"和"抓取层把中文转坏了"在证据上无法区分。这行全是数字，任何编码往返都不失真，可作锚点——`verify.sh` 会额外核它存在、且 `verdict` 与退出码不矛盾（退出码 0 却 `verdict=fail` 直接判失败）。`skip=1` / `verdict=skip` 表示"根本没跑"，与"跑了并全过"在机器读层面区分得开。
@@ -423,14 +423,14 @@ SUMMARY cases=166 fail=0 skip=0 gate=166 verdict=pass
 
 ```json
 {
-  "minCases": 166,
-  "minE2ECases": 166,
+  "minCases": 168,
+  "minE2ECases": 168,
   "history": [
     { "date": "2026-12-06", "minCases": 70,  "note": "断言闸门首次落地" },
     { "date": "2026-12-06", "minCases": 86,  "note": "双向联动 + 播放暂停 + a11y" },
     { "date": "2026-12-07", "minCases": 100, "note": "排序可视化：三算法、伪代码、hash 复原" },
     { "date": "2026-12-07", "minCases": 120, "note": "恢复快排/归并/堆排：六算法下拉与对比表、深链复原、稳定性真跑" },
-    { "date": "2026-12-08", "minCases": 166, "note": "图页签：BFS/DFS 遍历、邻接矩阵/邻接表切换、hash 复原、暂停键" }
+    { "date": "2026-12-08", "minCases": 168, "note": "图页签：BFS/DFS 遍历、邻接矩阵/邻接表切换（互斥显示）、hash 复原、暂停键" }
   ]
 }
 ```
@@ -452,7 +452,7 @@ SUMMARY cases=166 fail=0 skip=0 gate=166 verdict=pass
 3. **守卫本身要被验证。** `tools/test-baseline-guard.mjs` 构造五份坏基准（调到历史最高以下、与末条不一致、历史非单调、非正整数、`minE2ECases` 打架），逐条确认 `check-baseline.mjs` 真的会红——否则守卫就是摆设。
 4. **双向比较也要被反向验证。** `tools/test-baseline-gate.mjs` 用 `CLAB_BASELINE_FILE` 指临时基准跑**真实 E2E**：基准 999 必须红灯、基准=实际+1 也必须红灯、基准 1 必须绿并出现 `HINT` 且基准文件哈希不变。这才是「低于基准会红灯」的正向证据，不是推理。
 
-加功能时往上调：`node tools/check-baseline.mjs --raise 166`（它只会往高里调，给低了直接拒绝）。E2E 跑完若打了 `HINT`，就说明该抬了。
+加功能时往上调：`node tools/check-baseline.mjs --raise 168`（它只会往高里调，给低了直接拒绝）。E2E 跑完若打了 `HINT`，就说明该抬了。
 
 ### E2E 怎么跑
 
