@@ -67,7 +67,13 @@ const IDS = {
   dbgSelect: "select", dbgLines: "div", dbgTitle: "span", dbgLevel: "span",
   dbgHintBox: "div", dbgResult: "div", dbgFix: "div",
   dbgLoad: "button", dbgHint: "button", dbgSubmit: "button", dbgClear: "button",
-  "panel-quiz": "section", "panel-pitfalls": "section", "panel-sort": "section"
+  graphAlgo: "select", graphRepr: "select", graphStart: "select",
+  graphCanvas: "div", graphPseudo: "div", graphSeq: "b", graphVisited: "b",
+  graphFrontier: "span", graphNote: "div", graphStepInfo: "span",
+  graphMatrix: "div", graphList: "div", graphReprHint: "p", graphNotes: "div",
+  gStepPrev: "button", gStepNext: "button", gStepAuto: "button", gStepReset: "button",
+  "panel-quiz": "section", "panel-pitfalls": "section", "panel-sort": "section",
+  "panel-graph": "section"
 };
 const dom = installDom(IDS);
 
@@ -829,6 +835,198 @@ initReference();
   $("treeValues").value = "abc";
   $("treeRun").click();
   ok("非法输入给提示", $("treeRule").innerHTML.indexOf("至少输入一个数字") !== -1);
+}
+
+/* ==================== 9b. 图遍历面板 ==================== */
+{
+  const { initGraphPanel } = await import("../app/ui/graph-panel.js");
+  const {
+    GRAPH_ALGOS, GRAPH_REPRS, PSEUDO_CODE, bfsSteps, dfsSteps, visitOrder,
+    adjacencyMatrix, adjacencyList
+  } = await import("../app/core/graph.js");
+  const { GRAPH_ALGOS: ALGO_KEYS, GRAPH_REPRS: REPR_KEYS, stateRoundTrip } =
+    await import("../app/core/hash.js");
+  const { DEMO_GRAPH } = await import("../app/data/graph.js");
+
+  /* 记下 sync 收到的 state：验证「写 hash 走注入的 sync」而不是自己改地址栏 */
+  const synced = [];
+  const gp = initGraphPanel({ sync: (s) => synced.push(s) });
+
+  eq("图页的算法下拉 = hash 白名单（BFS / DFS 两项）", $("graphAlgo").children.length, ALGO_KEYS.length);
+  eq("算法下拉的 value 与白名单一致（含顺序）",
+    $("graphAlgo").children.map((c) => c.value), ALGO_KEYS.slice());
+  eq("表示法下拉 = 两种（矩阵 / 表）", $("graphRepr").children.length, REPR_KEYS.length);
+  eq("表示法下拉的 value 与白名单一致",
+    $("graphRepr").children.map((c) => c.value), REPR_KEYS.slice());
+  eq("起点下拉列出 6 个结点", $("graphStart").children.length, DEMO_GRAPH.nodes.length);
+
+  /* ---- 画布：结点、连线、坐标 —— 一个都不能少 ---- */
+  const nodes = byClass($("graphCanvas"), "gnode");
+  eq("画出 6 个结点", nodes.length, 6);
+  eq("连线条数 = 边数（6 条边，无向图只画一次）",
+    $("graphCanvas").all().filter((e) => e.tagName === "LINE").length, DEMO_GRAPH.edges.length);
+  eq("结点上写的就是编号",
+    nodes.map((n) => n.textContent), ["0", "1", "2", "3", "4", "5"]);
+  ok("结点坐标来自写死的 pos（不是 0,0）",
+    nodes.every((n) => n.style.left && n.style.left !== "0px" && n.style.top && n.style.top !== "0px"));
+  eq("第 0 号结点落在 pos[0] 上（左 = x - r）",
+    nodes[0].style.left, (DEMO_GRAPH.pos[0].x - 17) + "px");
+
+  /* ---- 邻接矩阵：行列一致、对称、1 的个数 ---- */
+  const mshape = tableShape($("graphMatrix").children[0]);
+  eq("邻接矩阵表头 = 空头 + 6 列 = 7 格", mshape.headers, 7);
+  eq("邻接矩阵 6 行", mshape.rows.length, 6);
+  ok("邻接矩阵每行格数 == 表头格数", mshape.rows.every((n) => n === mshape.headers),
+    "表头 " + mshape.headers + "，各行 " + JSON.stringify(mshape.rows));
+  ok("邻接矩阵有 aria-label（读屏才知道这是个矩阵）",
+    !!$("graphMatrix").children[0].getAttribute("aria-label"));
+  const matCells = $("graphMatrix").children[0].all().filter((e) => e.tagName === "TD");
+  eq("矩阵里有 1 的格子 = 边数 × 2（无向）", matCells.filter((c) => c.textContent === "1").length,
+    DEMO_GRAPH.edges.length * 2);
+  eq("矩阵里有 0 的格子数 = 36 - 12", matCells.filter((c) => c.textContent === "0").length,
+    36 - DEMO_GRAPH.edges.length * 2);
+
+  /* ---- 初始就在第 0 步，且有高亮 ---- */
+  eq("初始步骤信息是第 1 步", $("graphStepInfo").textContent,
+    "第 1 / " + bfsSteps(DEMO_GRAPH, 0).length + " 步");
+  eq("初始就有一行伪代码高亮",
+    byClass($("graphPseudo"), "pseudo-line").filter((e) => e.classList.contains("cur")).length, 1);
+  eq("初始高亮行是第 3 行（BFS 访问）",
+    byClass($("graphPseudo"), "pseudo-line").find((e) => e.classList.contains("cur"))
+      .getAttribute("data-line"), "3");
+
+  /* ---- 单步到底：界面显示的访问序必须与 core 完全一致 ---- */
+  const bfsOrder = visitOrder(bfsSteps(DEMO_GRAPH, 0));
+  /*
+   * 点到底而不是点固定次数：next() 走到末尾会回到第 0 步（和排序页、树页一致，
+   * 「下一步」就是循环播放），所以「点 60 次」会绕回去、读到的又是半路状态。
+   * 这里按步骤信息栏里显示的步数判断有没有到最后一帧。
+   */
+  const stepToEnd = () => {
+    for (let i = 0; i < 80; i++) {
+      const m = String($("graphStepInfo").textContent).match(/第 (\d+) \/ (\d+) 步/);
+      if (m && Number(m[1]) >= Number(m[2])) break;
+      $("gStepNext").click();
+    }
+  };
+  stepToEnd();
+  eq("BFS 走完后的访问序 == core 的 BFS（精确到序列）",
+    $("graphSeq").textContent.split("→").map((s) => s.trim()).filter(Boolean).map(Number),
+    [0, 1, 2, 3, 4, 5]);
+  eq("面板自己报的 order 与 core 一致", gp.order, bfsOrder);
+  eq("已访问集合写成升序集合", $("graphVisited").textContent, "{0, 1, 2, 3, 4, 5}");
+  ok("队列信息栏说的是队列", $("graphFrontier").textContent.indexOf("队列") !== -1,
+    $("graphFrontier").textContent);
+
+  /* ---- 切 DFS：走完的序列必须变成 DFS 的那条 ---- */
+  synced.length = 0;
+  $("graphAlgo").value = "dfs";
+  $("graphAlgo").dispatch("change");
+  eq("切算法后步骤号回到第 1 步", $("graphStepInfo").textContent,
+    "第 1 / " + dfsSteps(DEMO_GRAPH, 0).length + " 步");
+  ok("切算法后 sync 把步号重置为 0",
+    synced.length > 0 && synced[synced.length - 1].gstep === 0, JSON.stringify(synced));
+  stepToEnd();
+  eq("DFS 走完后的访问序 == core 的 DFS（精确到序列）",
+    $("graphSeq").textContent.split("→").map((s) => s.trim()).filter(Boolean).map(Number),
+    [0, 1, 3, 2, 4, 5]);
+  eq("DFS 的 order 与 core 一致", gp.order, visitOrder(dfsSteps(DEMO_GRAPH, 0)));
+  ok("DFS 的栈信息栏说的是递归栈", $("graphFrontier").textContent.indexOf("递归栈") !== -1,
+    $("graphFrontier").textContent);
+  ok("DFS 的伪代码文案与 BFS 不同（两段伪代码都真的渲染了）",
+    byClass($("graphPseudo"), "pseudo-line")[0].textContent === PSEUDO_CODE.dfs[0],
+    byClass($("graphPseudo"), "pseudo-line")[0].textContent);
+
+  /* ---- 表示法切换：切视图不该丢步骤号 ---- */
+  gp.setAlgo("bfs", 4);
+  eq("setAlgo 复原了步骤号 4", gp.step, 4);
+  synced.length = 0;
+  $("graphRepr").value = "list";
+  $("graphRepr").dispatch("change");
+  eq("切到邻接表后表示法是 list", gp.repr, "list");
+  eq("切表示法不会把步骤号打回 0", gp.step, 4);
+  ok("切表示法后 sync 的 gstep 仍是 4",
+    synced.length > 0 && synced[synced.length - 1].gstep === 4, JSON.stringify(synced));
+  eq("sync 的 grep 是 list", synced[synced.length - 1].grep, "list");
+  ok("sync 的字段名全部在 hash schema 里（没有拼错）",
+    stateRoundTrip(synced[synced.length - 1]).ok,
+    JSON.stringify(stateRoundTrip(synced[synced.length - 1])));
+
+  /* ---- 邻接表渲染：6 个桶，每个桶的邻居数 == 度 ---- */
+  const buckets = byClass($("graphList"), "adj-bucket");
+  eq("邻接表渲染出 6 个桶", buckets.length, 6);
+  const listData = adjacencyList(DEMO_GRAPH);
+  eq("每个桶的 chip 数 = 该结点的度",
+    buckets.map((b) => byClass(b, "adj-chip").length), listData.map((r) => r.neighbors.length));
+  eq("第 0 个桶的标签是 0", byClass(buckets[0], "adj-head")[0].textContent, "0");
+  eq("结点 5 的桶是 [4]", byClass(buckets[5], "adj-chip").map((c) => c.textContent), ["4"]);
+  eq("结点 0 的桶是 [1, 2]（升序）",
+    byClass(buckets[0], "adj-chip").map((c) => c.textContent), ["1", "2"]);
+
+  /* 桶里不该有已访问邻居？——不，被访问过的邻居仍要显示（它还是邻居），
+     只是淡色标出来。这里断言「已访问的邻居被标了 visited 类」 */
+  ok("邻接表里已访问的邻居被标出来（不是消失）", (() => {
+    const visitedChips = byClass($("graphList"), "adj-chip").filter((c) => c.classList.contains("visited"));
+    return visitedChips.length > 0;
+  })());
+
+  /* ---- 高亮联动：当前访问结点的行 / 桶必须高亮 ---- */
+  gp.setRepr("matrix");
+  gp.setAlgo("bfs", 4);          // 第 5 步：访问结点 2 之后（visited 含 0,1,2）
+  const curNode = gp.steps[gp.step].node;
+  const hiRow = $("graphMatrix").children[0].all()
+    .filter((e) => e.tagName === "TR" && e.classList.contains("cur"));
+  eq("邻接矩阵里当前访问结点的行被高亮（有且只有 1 行）", hiRow.length, 1);
+  eq("高亮的是当前访问结点那一行", hiRow[0] && hiRow[0].getAttribute("data-row"), String(curNode));
+
+  gp.setRepr("list");
+  const hiBuckets = byClass($("graphList"), "adj-bucket").filter((b) => b.classList.contains("cur"));
+  eq("邻接表里当前访问结点的桶被高亮（有且只有 1 个）", hiBuckets.length, 1);
+  eq("高亮的是当前访问结点那个桶",
+    hiBuckets[0] && hiBuckets[0].getAttribute("data-bucket"), String(curNode));
+
+  /* ---- applyState：router 深链复原 ---- */
+  gp.applyState({ start: 5, algo: "dfs", repr: "list", step: 3 });
+  eq("applyState 复原起点 5", gp.start, 5);
+  eq("applyState 复原算法 dfs", gp.algo, "dfs");
+  eq("applyState 复原表示法 list", gp.repr, "list");
+  eq("applyState 复原步骤号 3", gp.step, 3);
+  eq("applyState 后下拉也同步了", [$("graphAlgo").value, $("graphRepr").value, $("graphStart").value],
+    ["dfs", "list", "5"]);
+  // 从 5 出发、DFS 的序列要与 core 一致
+  eq("从 5 出发的 DFS 起点正确", gp.steps[0].node, 5);
+
+  /* 给 null 字段时落默认值，而不是崩掉或留在上一个状态 */
+  gp.applyState({});
+  eq("applyState({}) 落回默认起点 0", gp.start, 0);
+  eq("applyState({}) 落回默认算法 bfs", gp.algo, "bfs");
+  eq("applyState({}) 落回第 0 步", gp.step, 0);
+
+  /* 越界步号被夹到最后一帧（换过起点后步数会变，旧链接可能越界） */
+  gp.setAlgo("bfs", 99999);
+  eq("越界步号被夹到最后一帧", gp.step, gp.steps.length - 1);
+  gp.setAlgo("bfs", 0);
+  eq("显式给 0 步落在开头", gp.step, 0);
+
+  /* 未知 key 被拒绝且不改变状态 */
+  eq("setAlgo 拒绝未知算法", gp.setAlgo("nosuch", 0), false);
+  eq("拒绝后算法没被改", gp.algo, "bfs");
+  eq("setRepr 拒绝未知表示法", gp.setRepr("nosuch"), false);
+  eq("setStart 拒绝图里没有的结点", gp.setStart(99), false);
+
+  /* ---- 暂停键：与排序页、树页共用同一套「再点一次就暂停」逻辑 ---- */
+  const autoTxt = () => $("gStepAuto").textContent;
+  eq("图页暂停键初始是「自动播放」", autoTxt(), "自动播放");
+  $("gStepAuto").click();
+  eq("点开始后变成「暂停」", autoTxt(), "暂停");
+  $("gStepAuto").click();
+  eq("再点一次就暂停（按钮回到「自动播放」）", autoTxt(), "自动播放");
+  const frozen = $("graphStepInfo").textContent;
+  $("gStepNext").click();
+  ok("暂停后单步仍能前进", $("graphStepInfo").textContent !== frozen,
+    frozen + " -> " + $("graphStepInfo").textContent);
+  $("gStepReset").click();
+  eq("回到开头后是第 0 步", gp.step, 0);
 }
 
 /* ==================== 10. 改错练习面板 ==================== */

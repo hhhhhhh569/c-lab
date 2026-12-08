@@ -787,6 +787,107 @@
   .tnode.active { border-color: #e0af68; background: #2b2416; color: #ffd89b; }
   .tnode.enter { border-color: #bb9af7; background: #221a33; }
 
+  /* ---------- 图遍历 ---------- */
+  /*
+   * 与排序页同构：宽屏时「画布 + 伪代码」并排，窄屏叠成一列。
+   * 画布本身尺寸写死（坐标是数据里的固定值），窄屏靠 .graph-scroll 横向滚动——
+   * 缩放画布会让写死的坐标失去意义，也会让「同一个点在同一步的位置」变形。
+   */
+  .graph-main {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 820px) {
+    .graph-main { grid-template-columns: 1fr; }
+  }
+  .graph-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 6px;
+  }
+  .graph-canvas { position: relative; margin: 8px 0 4px; }
+  .graph-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .gnode {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--panel2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    transition: .18s;
+    z-index: 1;
+  }
+  .gnode.visited { border-color: var(--ok); background: #12291b; color: #b7f5c3; }
+  .gnode.cur { border-color: #e0af68; background: #2b2416; color: #ffd89b; }
+  /* 孤立点用虚线，和「有边但还没访问」区分开 */
+  .gnode.isolated { border-style: dashed; border-color: #5a6478; }
+
+  /* 邻接矩阵：当前访问结点的行/列表头高亮，已访问的列淡色 */
+  .adj-matrix { font-variant-numeric: tabular-nums; }
+  .adj-matrix th { text-align: center; min-width: 34px; }
+  .adj-matrix th.cur {
+    background: #2b2416;
+    color: #ffd89b;
+    border-color: #e0af68;
+  }
+  .adj-matrix td { text-align: center; padding: 4px 6px; }
+  .adj-matrix td.one { color: #b7f5c3; }
+  .adj-matrix td.zero { color: #4d5666; }
+  .adj-matrix td.row-cur { background: rgba(224, 175, 104, .08); }
+  .adj-matrix td.col-visited { color: #8fb0d8; background: rgba(94, 160, 255, .10); }
+  .adj-matrix tr.cur th { background: #2b2416; color: #ffd89b; }
+
+  /* 邻接表：每个结点一个桶，当前结点的桶高亮 */
+  .adj-bucket {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    padding: 5px 8px;
+    margin-bottom: 6px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel2);
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    transition: .18s;
+  }
+  .adj-bucket.cur { border-color: #e0af68; background: #221d13; }
+  .adj-head {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    min-width: 18px;
+  }
+  .adj-arrow { color: #5a6478; font-size: 12px; }
+  .adj-chip {
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 8px;
+    font-size: 12px;
+  }
+  .adj-chip.visited { border-color: var(--ok); color: #b7f5c3; background: #12291b; }
+  .adj-empty { color: #6b7387; font-size: 12px; }
+
+  .graph-notes { display: grid; gap: 10px; }
+  .graph-note-item {
+    background: var(--panel2);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    padding: 9px 12px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #c3cad8;
+  }
+
   /* ---------- 改错练习 ---------- */
   .dbg-head {
     display: flex;

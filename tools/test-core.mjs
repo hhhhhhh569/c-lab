@@ -23,8 +23,12 @@ import {
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
   hasCycleOp, mergeOp, removeNthOp
 } from "../app/core/list.js";
-import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip, SORT_KEYS } from "../app/core/hash.js";
+import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip, SORT_KEYS, GRAPH_ALGOS as GRAPH_ALGOS_HASH, GRAPH_REPRS as GRAPH_REPRS_HASH } from "../app/core/hash.js";
 import { runSort, SORT_ALGOS, PSEUDO_CODE, buildFrames } from "../app/core/sortalgo.js";
+import {
+  adjacency, degrees, adjacencyMatrix, adjacencyList, bfsSteps, dfsSteps,
+  visitOrder, runTraversal, GRAPH_ALGOS, GRAPH_REPRS, PSEUDO_CODE as GRAPH_PSEUDO
+} from "../app/core/graph.js";
 import {
   MARKS, MARK_KEYS, markLabel, resolveStep, animForTopic, topicForAnim,
   animStateForTopic, quizStateForTopic, OPS, OP_LABEL
@@ -1435,6 +1439,247 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     SORT_KEYS.every((k) => SORT_ALGOS.some((a) => a.key === k)));
   ok("SORT_ALGOS 里每个算法都能写进 hash（否则界面能选、链接存不下）",
     SORT_ALGOS.every((a) => SORT_KEYS.indexOf(a.key) !== -1));
+}
+
+/* ==================== 25. 图遍历（BFS / DFS） ==================== */
+{
+  /*
+   * 这一节的核心是**完整访问序列**的精确比对，不是「访问过」这种模糊断言。
+   *
+   * 为什么必须精确到序列：同一张图、同一个起点，只要邻接表的顺序不同，
+   * BFS/DFS 的访问序列就会变。所以 core/graph.js 里写死了两条约定
+   * （邻接点按编号升序、DFS 用递归 BFS 用队列），期望值就是按这两条算出来的。
+   * 谁改了其中一条，这里的断言立刻变红——这是它们存在的主要意义。
+   */
+  const { DEMO_GRAPH, ISOLATED_GRAPH } = await import("../app/data/graph.js");
+  eq("示例图是 6 个结点 0–5", DEMO_GRAPH.nodes, [0, 1, 2, 3, 4, 5]);
+  eq("示例图的边与题目给定的一致",
+    DEMO_GRAPH.edges, [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4], [4, 5]]);
+
+  /* ---- 邻接表：升序，且无向边两边都要有 ---- */
+  const adj = adjacency(DEMO_GRAPH);
+  eq("邻接表：结点 0 的邻居（升序）", adj.get(0), [1, 2]);
+  eq("邻接表：结点 3 的邻居（升序）", adj.get(3), [1, 2, 4]);
+  eq("邻接表：5 只有 4 一个邻居", adj.get(5), [4]);
+  ok("邻接表：每个桶都按编号升序",
+    Array.from(adj.values()).every((l) => l.every((v, i) => i === 0 || l[i - 1] < v)));
+  ok("邻接表：无向图两边都有（对称）",
+    Array.from(adj.entries()).every(([u, l]) => l.every((v) => adj.get(v).indexOf(u) !== -1)));
+  eq("度：结点 3 的度为 3", degrees(DEMO_GRAPH)[3], 3);
+  eq("度：结点 5 的度为 1（叶子）", degrees(DEMO_GRAPH)[5], 1);
+
+  /* ---- 邻接矩阵：对称、对角为 0、行列顺序与结点升序一致 ---- */
+  const mat = adjacencyMatrix(DEMO_GRAPH);
+  eq("邻接矩阵：行列结点顺序", mat.nodes, [0, 1, 2, 3, 4, 5]);
+  eq("邻接矩阵：第 0 行", mat.m[0], [0, 1, 1, 0, 0, 0]);
+  eq("邻接矩阵：第 3 行", mat.m[3], [0, 1, 1, 0, 1, 0]);
+  ok("邻接矩阵：无向图必须对称",
+    mat.m.every((row, i) => row.every((v, j) => v === mat.m[j][i])));
+  ok("邻接矩阵：对角线全 0（无自环）", mat.m.every((row, i) => row[i] === 0));
+  eq("邻接矩阵：1 的个数 = 边数 × 2",
+    mat.m.reduce((s, row) => s + row.reduce((a, b) => a + b, 0), 0), DEMO_GRAPH.edges.length * 2);
+
+  eq("邻接表导出结构与 adjacency 一致",
+    adjacencyList(DEMO_GRAPH).map((r) => r.neighbors), [[1, 2], [0, 3], [0, 3], [1, 2, 4], [3, 5], [4]]);
+
+  /* ---- 题目要求的两条精确断言 ---- */
+  eq("BFS 从 0 出发的访问序**精确**等于 [0,1,2,3,4,5]",
+    visitOrder(bfsSteps(DEMO_GRAPH, 0)), [0, 1, 2, 3, 4, 5]);
+  eq("DFS 从 0 出发的访问序**精确**等于 [0,1,3,2,4,5]",
+    visitOrder(dfsSteps(DEMO_GRAPH, 0)), [0, 1, 3, 2, 4, 5]);
+
+  /* 两条一起看：只在 1/3/2 上分叉，说明这张图确实能区分两种策略 */
+  ok("BFS 与 DFS 的访问序在这张图上确实不同（图选得有意义）",
+    JSON.stringify(visitOrder(bfsSteps(DEMO_GRAPH, 0))) !==
+    JSON.stringify(visitOrder(dfsSteps(DEMO_GRAPH, 0))));
+
+  /* ---- 从叶子 5 出发（单分支往回走，两个算法应当完全一致） ---- */
+  eq("BFS 从 5 出发的访问序", visitOrder(bfsSteps(DEMO_GRAPH, 5)), [5, 4, 3, 1, 2, 0]);
+  eq("DFS 从 5 出发的访问序", visitOrder(dfsSteps(DEMO_GRAPH, 5)), [5, 4, 3, 1, 0, 2]);
+  eq("从 5 出发时 BFS 访问了全部 6 个结点",
+    visitOrder(bfsSteps(DEMO_GRAPH, 5)).length, DEMO_GRAPH.nodes.length);
+
+  /*
+   * 从 5 出发的这两个序列值得单独说明：
+   *   5 → 4 → 3，到 3 时邻接点是 1,2,4；4 已访问。
+   *   BFS：把 1、2 依序入队，出队顺序 1、2，再到 0 —— 所以是 5,4,3,1,2,0。
+   *   DFS：先递归进 1 → 1 的邻居是 0、3，3 已访问，于是进 0；0 的邻居 1、2，
+   *        1 在栈上已访问，进 2 —— 所以是 5,4,3,1,0,2。
+   * 两者在「3 之后先走谁」上一致（都先 1），差别出现在 1 之后：
+   * BFS 还有 2 在队列里等着，DFS 则一头扎进 0。这正是队列 vs 递归。
+   */
+
+  /* ---- 孤立点：7 结点用例 ---- */
+  eq("孤立点用例是 7 个结点", ISOLATED_GRAPH.nodes, [0, 1, 2, 3, 4, 5, 6]);
+  eq("孤立点 6 的度为 0", degrees(ISOLATED_GRAPH)[6], 0);
+  eq("从孤立点 6 出发的 BFS 只访问它自己", visitOrder(bfsSteps(ISOLATED_GRAPH, 6)), [6]);
+  eq("从孤立点 6 出发的 DFS 只访问它自己", visitOrder(dfsSteps(ISOLATED_GRAPH, 6)), [6]);
+  eq("从孤立点出发也有完整步骤（visit + expand/leave 各一条，不是空数组）",
+    bfsSteps(ISOLATED_GRAPH, 6).length, 2);
+  eq("从孤立点出发的 DFS 步骤数也是 2", dfsSteps(ISOLATED_GRAPH, 6).length, 2);
+  ok("孤立点在邻接矩阵里整行整列全 0",
+    (() => {
+      const m2 = adjacencyMatrix(ISOLATED_GRAPH);
+      const k = m2.nodes.indexOf(6);
+      return m2.m[k].every((v) => v === 0) && m2.m.every((row) => row[k] === 0);
+    })());
+  eq("从 0 出发不会顺路访问到孤立点",
+    visitOrder(bfsSteps(ISOLATED_GRAPH, 0)), [0, 1, 2, 3, 4, 5]);
+  eq("DFS 从 0 出发同样漏掉孤立点（它是另一个连通分量）",
+    visitOrder(dfsSteps(ISOLATED_GRAPH, 0)), [0, 1, 3, 2, 4, 5]);
+  ok("孤立点在邻接表里是空桶",
+    adjacencyList(ISOLATED_GRAPH).find((r) => r.node === 6).neighbors.length === 0);
+
+  /* ---- 起点不存在 / 非法起点：返回空数组，不抛错 ---- */
+  eq("起点不在图里时返回空步骤", bfsSteps(DEMO_GRAPH, 99), []);
+  eq("起点是 null 时返回空步骤", dfsSteps(DEMO_GRAPH, null), []);
+  eq("空图返回空步骤", bfsSteps({ nodes: [], edges: [] }, 0), []);
+  eq("边表里出现未知结点时被忽略（不偷偷加结点）",
+    Array.from(adjacency({ nodes: [0, 1], edges: [[0, 1], [1, 9]] }).keys()), [0, 1]);
+
+  /* ---- 步骤记录的结构：每条都要有题目要求的五个字段 ---- */
+  const needKeys = ["node", "visited", "frontier", "edge", "line"];
+  const bSteps = bfsSteps(DEMO_GRAPH, 0);
+  const dSteps = dfsSteps(DEMO_GRAPH, 0);
+  ok("BFS 每一步都带 当前结点/已访问/队列/高亮边/伪代码行号",
+    bSteps.every((s) => needKeys.every((k) => k in s)),
+    JSON.stringify(Object.keys(bSteps[0] || {})));
+  ok("DFS 每一步都带同样五个字段",
+    dSteps.every((s) => needKeys.every((k) => k in s)));
+  ok("BFS 的伪代码行号都落在 GRAPH_PSEUDO.bfs 的行数内",
+    bSteps.every((s) => Number.isInteger(s.line) && s.line >= 1 && s.line <= GRAPH_PSEUDO.bfs.length),
+    JSON.stringify(bSteps.map((s) => s.line)));
+  ok("DFS 的伪代码行号都落在 GRAPH_PSEUDO.dfs 的行数内",
+    dSteps.every((s) => Number.isInteger(s.line) && s.line >= 1 && s.line <= GRAPH_PSEUDO.dfs.length),
+    JSON.stringify(dSteps.map((s) => s.line)));
+  /*
+   * 伪代码行号不能只是「落在范围内」，得真的指向对的那一行。
+   * 这里把每种算法**用到的行号集合**钉死：
+   *   BFS  3=访问（出队） / 4=扫描邻接点（无新结点） / 5=发现并入队
+   *   DFS  1=访问（递归进入） / 4=返回上一层
+   * 顺带说明：两段伪代码里各有几行是「讲解性」的（BFS 的 1/2 是初始化与循环头、
+   * DFS 的 2/3 是循环头与递归点），它们不对应单独的步骤，所以不在使用集合里——
+   * 断言就按实际会高亮的行来写，不为凑「每行都亮」去造无意义的步骤。
+   */
+  eq("BFS 用到的伪代码行号集合 = {3,4,5}",
+    Array.from(new Set(bSteps.map((s) => s.line))).sort((a, b) => a - b), [3, 4, 5]);
+  eq("DFS 用到的伪代码行号集合 = {1,4}",
+    Array.from(new Set(dSteps.map((s) => s.line))).sort((a, b) => a - b), [1, 4]);
+  eq("BFS 的访问步固定用第 3 行",
+    Array.from(new Set(bSteps.filter((s) => s.type === "visit").map((s) => s.line))), [3]);
+  eq("DFS 的访问步固定用第 1 行",
+    Array.from(new Set(dSteps.filter((s) => s.type === "visit").map((s) => s.line))), [1]);
+
+  /* 访问集合必须单调增长、且与访问序列的前缀一致（不是排序后的集合冒充） */
+  ok("BFS 的已访问序列每一步都是最终序列的前缀",
+    bSteps.every((s) => JSON.stringify(s.visited) ===
+      JSON.stringify(visitOrder(bfsSteps(DEMO_GRAPH, 0)).slice(0, s.visited.length))));
+  ok("BFS 的访问序列长度单调不减",
+    bSteps.every((s, i) => i === 0 || s.visited.length >= bSteps[i - 1].visited.length));
+
+  /* 队列内容：BFS 的每个 expand 步骤里，队列里不该有已访问过的结点 */
+  ok("BFS 队列里的元素在那一刻都还没被访问（FIFO 语义）",
+    bSteps.filter((s) => s.type === "expand").every((s) => s.frontier.every((v) => s.visited.indexOf(v) === -1)));
+
+  /*
+   * 递归栈：DFS 的栈内容必须是一条从起点连到当前结点的路径。
+   *
+   * visit 步：栈顶就是当前结点（刚进入）。
+   * leave 步：栈已经弹出当前结点（返回上一层），所以栈顶是**上一层**的父亲，
+   *           而且这一步的栈里**不该**再有当前结点 —— 这里两种都断言，
+   *           否则「返回了但栈没弹」这种实现错误不会被发现。
+   */
+  ok("DFS 的 visit 步里递归栈顶就是当前结点",
+    dSteps.filter((s) => s.type === "visit")
+      .every((s) => s.frontier[s.frontier.length - 1] === s.node));
+  ok("DFS 的 leave 步里递归栈已经弹出当前结点",
+    dSteps.filter((s) => s.type === "leave")
+      .every((s) => s.frontier.indexOf(s.node) === -1));
+  ok("DFS 的 leave 步里栈顶就是父亲结点（没传 parent 的起点除外）",
+    dSteps.filter((s) => s.type === "leave" && s.parent !== null)
+      .every((s) => s.frontier[s.frontier.length - 1] === s.parent));
+  ok("DFS 每一步的递归栈都是从起点出发的一条路径（相邻两点有边）",
+    dSteps.every((s) => s.frontier.every((v, i) => i === 0 ||
+      adjacency(DEMO_GRAPH).get(s.frontier[i - 1]).indexOf(v) !== -1)));
+  eq("DFS 走完最后一步时递归栈已经空了（全部返回）",
+    dSteps[dSteps.length - 1].frontier, []);
+
+  /* 步数口径：每个结点 visit 一次，外加一次 expand/leave → 都是 2n */
+  eq("BFS 步骤数 = 2 × 结点数", bSteps.length, DEMO_GRAPH.nodes.length * 2);
+  eq("DFS 步骤数 = 2 × 结点数", dSteps.length, DEMO_GRAPH.nodes.length * 2);
+  eq("每个结点在 BFS 里只被访问一次",
+    bSteps.filter((s) => s.type === "visit").map((s) => s.node), [0, 1, 2, 3, 4, 5]);
+  eq("每个结点在 DFS 里只被访问一次",
+    dSteps.filter((s) => s.type === "visit").map((s) => s.node), [0, 1, 3, 2, 4, 5]);
+
+  /* 高亮边：DFS 进入子结点时必须指出「从哪条边进来的」 */
+  const dfsInto3 = dSteps.find((s) => s.type === "visit" && s.node === 3);
+  eq("DFS 进入 3 时高亮的是边 1-3", dfsInto3 && dfsInto3.edge, [1, 3]);
+  eq("DFS 进入 3 时记下了父亲 1", dfsInto3 && dfsInto3.parent, 1);
+  const bfsVisit2 = bSteps.find((s) => s.type === "visit" && s.node === 2);
+  eq("BFS 访问 2 时高亮的是边 0-2", bfsVisit2 && bfsVisit2.edge, [0, 2]);
+  eq("BFS 起点的父亲是 null、没有高亮边", [bSteps[0].parent, bSteps[0].edge], [null, null]);
+
+  /* runTraversal 是 UI 的唯一入口；未知算法名必须落到 BFS 而不是崩掉 */
+  eq("runTraversal('bfs') 与 bfsSteps 一致",
+    visitOrder(runTraversal(DEMO_GRAPH, 0, "bfs")), [0, 1, 2, 3, 4, 5]);
+  eq("runTraversal('dfs') 与 dfsSteps 一致",
+    visitOrder(runTraversal(DEMO_GRAPH, 0, "dfs")), [0, 1, 3, 2, 4, 5]);
+
+  /* ---- 白名单与算法/表示法清单必须同步（两处各写一份就会漂移） ---- */
+  eq("hash 的 galgo 白名单与 GRAPH_ALGOS 完全一致",
+    GRAPH_ALGOS_HASH.slice().sort(), GRAPH_ALGOS.map((a) => a.key).sort());
+  eq("hash 的 grep 白名单与 GRAPH_REPRS 完全一致",
+    GRAPH_REPRS_HASH.slice().sort(), GRAPH_REPRS.map((r) => r.key).sort());
+  ok("两种算法都能写进 hash（界面能选，链接也存得下）",
+    GRAPH_ALGOS.every((a) => GRAPH_ALGOS_HASH.indexOf(a.key) !== -1));
+  ok("两种表示法都能写进 hash",
+    GRAPH_REPRS.every((r) => GRAPH_REPRS_HASH.indexOf(r.key) !== -1));
+
+  /* ---- graph 页的四个 hash 字段 ---- */
+  eq("gstart=0 是合法值（0 号结点是真实起点，不能当假值丢掉）",
+    parseHash("#panel=graph&gstart=0").gstart, 0);
+  eq("buildHash 写出 gstart=0",
+    buildHash({ panel: "graph", gstart: 0 }), "panel=graph&gstart=0");
+  eq("gstep=0 是合法值", parseHash("#panel=graph&gstep=0").gstep, 0);
+  eq("buildHash 写出 gstep=0（第一步不能丢）",
+    buildHash({ panel: "graph", galgo: "bfs", gstep: 0 }), "panel=graph&galgo=bfs&gstep=0");
+  eq("未知 galgo 被白名单丢掉", parseHash("#panel=graph&galgo=nosuch").galgo, null);
+  eq("未知 galgo 不会写进 hash", buildHash({ panel: "graph", galgo: "nosuch" }), "panel=graph");
+  eq("未知 grep 被白名单丢掉", parseHash("#panel=graph&grep=nosuch").grep, null);
+  eq("gstart 非数字丢弃", parseHash("#panel=graph&gstart=abc").gstart, null);
+  eq("graph 四个字段能完整往返",
+    stateRoundTrip({ panel: "graph", gstart: 0, galgo: "dfs", grep: "list", gstep: 3 }).ok, true);
+
+  /* 离开图页必须清掉四个字段，否则地址栏自相矛盾 */
+  const leftGraph = mergeState("#panel=graph&gstart=2&galgo=dfs&grep=list&gstep=5", { panel: "quiz" });
+  eq("离开图页清掉 gstart", leftGraph.gstart, null);
+  eq("离开图页清掉 galgo", leftGraph.galgo, null);
+  eq("离开图页清掉 grep", leftGraph.grep, null);
+  eq("离开图页清掉 gstep", leftGraph.gstep, null);
+
+  /* 换算法 / 换起点 = 重新开始，旧步号必须清掉 */
+  const switchAlgo2 = mergeState("#panel=graph&gstart=0&galgo=bfs&gstep=9", { panel: "graph", galgo: "dfs" });
+  eq("图页换算法时旧步号被清掉", switchAlgo2.gstep, null);
+  eq("图页换算法时算法生效", switchAlgo2.galgo, "dfs");
+  const switchStart = mergeState("#panel=graph&gstart=0&galgo=bfs&gstep=9", { panel: "graph", gstart: 3 });
+  eq("图页换起点时旧步号被清掉", switchStart.gstep, null);
+  eq("图页换起点时起点生效", switchStart.gstart, 3);
+
+  /* 但换表示法只是换个视图，步骤号要留着 */
+  const switchRepr = mergeState("#panel=graph&gstart=0&galgo=bfs&grep=matrix&gstep=4", { panel: "graph", grep: "list" });
+  eq("图页换表示法时步骤号保留（切视图不该丢进度）", switchRepr.gstep, 4);
+  eq("图页换表示法时表示法生效", switchRepr.grep, "list");
+
+  /* 显式深链给了步号时必须保留 */
+  const deepGraph = mergeState("#panel=graph&galgo=bfs", { panel: "graph", galgo: "dfs", gstep: 7 });
+  eq("显式给步号时保留（深链能落到第 7 步）", deepGraph.gstep, 7);
+
+  /* 去图页时清掉别的面板的字段 */
+  const toGraph = mergeState("#panel=sort&sort=heap&sstep=9", { panel: "graph", gstart: 0 });
+  eq("去图页时清掉 sort", toGraph.sort, null);
+  eq("去图页时清掉 sstep", toGraph.sstep, null);
+  eq("去图页时 gstart 生效", toGraph.gstart, 0);
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

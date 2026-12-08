@@ -24,6 +24,8 @@ import { parseHash, buildHash, mergeState, sameState } from "../core/hash.js";
  *   list: { play(op, {mark, step}) }     —— 到链表演示页并预置操作与步骤
  *   kmp:  { load(seq) }                  —— 预置模式串
  *   code: { show(idx) }                  —— 选中某个代码段
+ *   sort: { setAlgo(key, step) }         —— 排序页的算法与步骤号
+ *   graph:{ applyState({start,algo,repr,step}) } —— 图页的起点/算法/表示法/步号
  * @param {object} [win] 缺省用 window；测试可传桩
  *
  * @returns {{start:Function, listen:Function, go:Function, sync:Function,
@@ -94,6 +96,20 @@ export function initRouter(hooks, win) {
       hk.sort.setAlgo(s.sort || "bubble", typeof s.sstep === "number" ? s.sstep : 0);
     }
 
+    /*
+     * 图页：起点 / 算法 / 表示法 / 步骤号四个都能从 hash 复原。
+     * 缺字段时各面板自己落默认值（起点 0、BFS、邻接矩阵、第 0 步），
+     * router 不替它编默认——默认值属于页面知识，写两处就会漂移。
+     */
+    if (s.panel === "graph" && hk.graph && hk.graph.applyState) {
+      hk.graph.applyState({
+        start: typeof s.gstart === "number" ? s.gstart : null,
+        algo: s.galgo || null,
+        repr: s.grep || null,
+        step: typeof s.gstep === "number" ? s.gstep : 0
+      });
+    }
+
     // kmp 与 codes 的形态都只有「一个值」，不必先清后设
     if (s.panel === "kmp" && s.kmp && hk.kmp && hk.kmp.load) hk.kmp.load(s.kmp);
     if (s.panel === "codes" && typeof s.code === "number" && hk.code && hk.code.show) {
@@ -154,7 +170,8 @@ export function initRouter(hooks, win) {
   function start() {
     const s = current();
     if (s.panel || s.op || s.topic || s.q || s.retry || s.mode || s.kmp ||
-        s.sort || typeof s.code === "number" || typeof s.sstep === "number") {
+        s.sort || typeof s.code === "number" || typeof s.sstep === "number" ||
+        s.galgo || s.grep || typeof s.gstart === "number" || typeof s.gstep === "number") {
       appliedHash = buildHash(s);
       applyState(s);
     }

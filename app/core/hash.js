@@ -11,6 +11,8 @@
  *   #panel=quiz&retry=q24,q25,q26
  *   #panel=kmp&kmp=ababa
  *   #panel=codes&code=2
+ *   #panel=sort&sort=insertion&sstep=12
+ *   #panel=graph&gstart=0&galgo=bfs&grep=matrix&gstep=3
  *
  * 为什么要 mark 而不是只记 step 序号：
  *   步骤序号会随动画实现变化（加一步讲解、删一步过渡就整体错位），
@@ -25,7 +27,7 @@
  */
 export const PANELS = [
   "pitfalls", "quiz", "list", "codes", "book", "ds",
-  "kmp", "traps", "sort", "tree", "debug"
+  "kmp", "traps", "sort", "tree", "debug", "graph"
 ];
 
 /**
@@ -43,6 +45,23 @@ export const PANELS = [
 export const SORT_KEYS = ["bubble", "selection", "insertion", "quick", "merge", "heap"];
 
 /**
+ * 图页签支持写进 hash 的两种**表示法**（邻接矩阵 / 邻接表）。
+ *
+ * 与 core/graph.js 的 GRAPH_REPRS 一一对应，由断言锁死两边同步。
+ * 白名单只做一件事：拒绝不认识的 key，不让手改的 hash 把 UI 带进未知状态。
+ */
+export const GRAPH_REPRS = ["matrix", "list"];
+
+/**
+ * 图页签支持写进 hash 的两种**遍历算法**（BFS / DFS）。
+ *
+ * 与 core/graph.js 的 GRAPH_ALGOS 一一对应，由断言锁死。
+ * 同样只是白名单：**不要**拿它表达「本轮只做遍历、不做最短路」——
+ * 那属于功能边界，写在这里会变成「深链点了就被静默丢弃」的假成功。
+ */
+export const GRAPH_ALGOS = ["bfs", "dfs"];
+
+/**
  * 状态的全部合法键。
  *
  * 单独导出是为了让「写 hash 的那一边」能对着它做校验：
@@ -52,14 +71,15 @@ export const SORT_KEYS = ["bubble", "selection", "insertion", "quick", "merge", 
  */
 export const STATE_KEYS = [
   "panel", "op", "mark", "step", "topic", "q", "mode", "retry", "code", "kmp",
-  "sort", "sstep"
+  "sort", "sstep", "gstart", "galgo", "grep", "gstep"
 ];
 
 /** 空状态（每个键都在，值为 null）。用它而不是字面量，避免两处漂移。 */
 export const EMPTY_STATE = {
   panel: null, op: null, mark: null, step: null,
   topic: null, q: null, mode: null, retry: null, code: null, kmp: null,
-  sort: null, sstep: null
+  sort: null, sstep: null,
+  gstart: null, galgo: null, grep: null, gstep: null
 };
 
 /** 把值转成 URL 里安全的字符串：编码 + 去掉会让格式歧义的分隔符。 */
@@ -131,6 +151,18 @@ export function parseHash(hash) {
       const n = parseInt(v, 10);
       // 与 step/code 同理：0 是合法的第一步
       if (!isNaN(n) && n >= 0) out.sstep = n;
+    } else if (k === "gstart") {
+      // 起点是结点编号：0 是合法结点（本页的图就有一个 0 号结点），不能当假值丢掉
+      const n = parseInt(v, 10);
+      if (!isNaN(n) && n >= 0) out.gstart = n;
+    } else if (k === "galgo") {
+      if (GRAPH_ALGOS.indexOf(v) !== -1) out.galgo = v;
+    } else if (k === "grep") {
+      if (GRAPH_REPRS.indexOf(v) !== -1) out.grep = v;
+    } else if (k === "gstep") {
+      const n = parseInt(v, 10);
+      // 0 是第一步，必须保留
+      if (!isNaN(n) && n >= 0) out.gstep = n;
     }
   });
   return out;
@@ -161,6 +193,11 @@ export function buildHash(state) {
   add("kmp", s.kmp);
   if (s.sort && SORT_KEYS.indexOf(s.sort) !== -1) add("sort", s.sort);
   if (typeof s.sstep === "number" && isFinite(s.sstep) && s.sstep >= 0) add("sstep", Math.floor(s.sstep));
+  // 图的四个字段：起点与步号都是「0 合法」，所以只能判 typeof number，不能判真值
+  if (typeof s.gstart === "number" && isFinite(s.gstart) && s.gstart >= 0) add("gstart", Math.floor(s.gstart));
+  if (s.galgo && GRAPH_ALGOS.indexOf(s.galgo) !== -1) add("galgo", s.galgo);
+  if (s.grep && GRAPH_REPRS.indexOf(s.grep) !== -1) add("grep", s.grep);
+  if (typeof s.gstep === "number" && isFinite(s.gstep) && s.gstep >= 0) add("gstep", Math.floor(s.gstep));
   return parts.join("&");
 }
 
@@ -206,6 +243,8 @@ export function stateRoundTrip(state) {
  *   quiz  —— topic / q / mode / retry
  *   kmp   —— kmp（模式串）
  *   codes —— code（代码段序号）
+ *   sort  —— sort / sstep（算法 + 步骤号）
+ *   graph —— gstart / galgo / grep / gstep（起点 + 算法 + 表示法 + 步骤号）
  *
  * 例：从「链表某一步」跳到「自测页某知识点」时，旧的 op/mark/step 必须消失，
  * 否则地址栏会留着「quiz 页 + 删除操作的第 2 步」这种自相矛盾的状态。
@@ -227,14 +266,36 @@ export function mergeState(oldState, next) {
   if (merged.panel !== "kmp") merged.kmp = null;
   if (merged.panel !== "codes") merged.code = null;
 
-  // 排序页的两个字段只属于 sort 面板：离开它必须清掉，
-  // 否则地址栏会留着「quiz 页 + 第 12 步冒泡」这种自相矛盾的状态
+  /*
+   * 排序页的两个字段只属于 sort 面板：离开它必须清掉，
+   * 否则地址栏会留着「quiz 页 + 第 12 步冒泡」这种自相矛盾的状态。
+   */
   if (merged.panel !== "sort") {
     merged.sort = null;
     merged.sstep = null;
   } else if (n.sort && !("sstep" in n)) {
     // 只换了算法（没给步骤号）= 想从头看，不该继承上一个算法的旧步骤号
     merged.sstep = null;
+  }
+
+  /*
+   * 图页的四个字段同理，只属于 graph 面板。
+   *
+   * 组内还有一层互斥：**换算法或换起点都是「重新开始一次遍历」**，
+   * 旧步骤号没有意义（同一个步号在新算法上对应完全不同的画面）。
+   * 所以只要这次带了 galgo 或 gstart 而没显式给 gstep，就把步号清掉；
+   * 显式深链（同时给 gstep）则保留——那是「直接落到第 k 步」的合法用法。
+   *
+   * 表现法（grep）不算重新开始：同一个算法同一张图上切换矩阵/表的显示
+   * 不该把用户已经走到的步骤号打回 0，那等于「切个视图就把进度弄丢了」。
+   */
+  if (merged.panel !== "graph") {
+    merged.gstart = null;
+    merged.galgo = null;
+    merged.grep = null;
+    merged.gstep = null;
+  } else if ((n.galgo || typeof n.gstart === "number") && !("gstep" in n)) {
+    merged.gstep = null;
   }
 
   if (merged.panel !== "quiz") {

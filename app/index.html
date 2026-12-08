@@ -38,6 +38,7 @@
     <button class="tab" data-panel="traps">C 陷阱</button>
     <button class="tab" data-panel="sort">排序动画</button>
     <button class="tab" data-panel="tree">树遍历</button>
+    <button class="tab" data-panel="graph">图遍历</button>
     <button class="tab" data-panel="debug">改错练习</button>
   </nav>
 
@@ -528,6 +529,70 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
         指针传参、数组越界、整数除法、内存泄漏、悬空指针、溢出检查、数组退化、字符串比较 ——
         全是「编译能过、结果不对」的类型，也正是作业和面试最常追问的地方。
       </p>
+    </div>
+  </section>
+
+  <!-- ============ 面板 12：图遍历 ============ -->
+  <section id="panel-graph" class="hidden">
+    <div class="card">
+      <h2>图的遍历：BFS 用队列，DFS 用递归</h2>
+      <p class="hint">
+        左边那张图的坐标是<b>写死</b>的，不会跳来跳去——因为这一页要看的是<b>访问顺序</b>，
+        不是布局。邻接点一律<b>按编号升序</b>访问，所以同一张图从同一个点出发，
+        访问序列是唯一的一条，能直接和手算答案对。
+        BFS 把一层的结点都放进队列再逐个出队；DFS 一发现没走过的邻居就立刻递归进去，
+        走到底再一层层返回。
+      </p>
+
+      <div class="demo-row">
+        <select id="graphAlgo"></select>
+        <select id="graphStart"></select>
+        <span class="lbl2">表示法</span>
+        <select id="graphRepr"></select>
+      </div>
+
+      <div class="step-bar" role="group" aria-label="图遍历单步控制">
+        <span class="lbl2">单步</span>
+        <button class="btn ghost" id="gStepPrev">← 上一步</button>
+        <button class="btn" id="gStepNext">下一步 →</button>
+        <button class="btn ghost" id="gStepAuto">自动播放</button>
+        <button class="btn ghost" id="gStepReset">回到开头</button>
+        <span class="lbl2" id="graphStepInfo"></span>
+      </div>
+
+      <div class="graph-main">
+        <div class="graph-scroll">
+          <!-- 画布对读屏无意义；真正的信息在下面的「访问顺序」与「已访问集合」文字里 -->
+          <div class="graph-canvas" id="graphCanvas" role="img"
+               aria-label="图的结点与边；遍历顺序请看下方「访问顺序」文字"></div>
+        </div>
+        <!-- 伪代码：当前执行行由 core 步骤里的 line 决定，UI 不自己猜映射 -->
+        <div class="pseudo" id="graphPseudo" role="group"
+             aria-label="当前遍历算法的伪代码，高亮行是正在执行的一行"></div>
+      </div>
+
+      <div class="explain show" id="graphNote" style="margin-top:0"></div>
+
+      <div class="score-bar">
+        <span>访问顺序 <b id="graphSeq"></b></span>
+        <span>已访问集合 <b id="graphVisited"></b></span>
+        <span class="lbl2" id="graphFrontier"></span>
+      </div>
+
+      <h2 style="margin-top:22px">邻接矩阵 / 邻接表</h2>
+      <p class="hint" id="graphReprHint"></p>
+      <p class="hint">
+        两种表示法画的是<b>同一张图</b>，当前访问结点的<b>对应行 / 对应桶</b>会高亮，
+        已访问的列/结点淡色标出——这样「这一行里哪些 1 还是白的」就是「哪些邻居还没走过」。
+      </p>
+
+      <div id="graphMatrix"></div>
+      <div id="graphList"></div>
+    </div>
+
+    <div class="card">
+      <h2>这张图为什么这么画</h2>
+      <div class="graph-notes" id="graphNotes"></div>
     </div>
   </section>
 

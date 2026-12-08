@@ -701,6 +701,179 @@ try {
   eq("遍历单步条是 role=group 且有标签",
     await page.locator('.step-bar[role="group"][aria-label="遍历单步控制"]').count(), 1);
 
+  /* ---------- 20. 图遍历（BFS → DFS → 表示法切换 → hash 复原） ---------- */
+  /*
+   * 这一段按题目给的验收路径走一遍：
+   *   进图页签 → 选 BFS → 单步至结束 → 断言页面显示的访问序与 core 一致
+   *   → 切 DFS 重跑 → 切换邻接矩阵/邻接表 → hash 随步骤变化且刷新可复原
+   *
+   * 「访问序与 core 一致」不是偷瞄 window.__clab 的内部数组，而是：
+   *   ① 从页面文字（#graphSeq）解析出序列 —— 那才是用户看到的东西；
+   *   ② 用同一张图在 Node 侧跑 core 的 bfsSteps/dfsSteps 得到期望值；
+   *   ③ 两边按 JSON 比较。核对的是「页面显示」，不是「内部变量」。
+   */
+  {
+    const { DEMO_GRAPH } = await import("../app/data/graph.js");
+    const { bfsSteps, dfsSteps, visitOrder } = await import("../app/core/graph.js");
+    const WANT_BFS = visitOrder(bfsSteps(DEMO_GRAPH, 0));
+    const WANT_DFS = visitOrder(dfsSteps(DEMO_GRAPH, 0));
+
+    // 期望值本身先钉死一次：万一哪天数据被改了，这条会先红，不会把错误当成基准
+    eq("core 的 BFS 期望序列（基准自身）", WANT_BFS, [0, 1, 2, 3, 4, 5]);
+    eq("core 的 DFS 期望序列（基准自身）", WANT_DFS, [0, 1, 3, 2, 4, 5]);
+
+    await page.goto(PAGE + "#panel=graph");
+    await page.waitForTimeout(250);
+    eq("图页签能被深链打开", await page.locator("#panel-graph:not(.hidden)").count(), 1);
+    eq("图上画出 6 个结点", await page.locator("#graphCanvas .gnode").count(), 6);
+    eq("图上画出 6 条边", await page.locator("#graphCanvas line").count(), DEMO_GRAPH.edges.length);
+
+    /* ---- 选 BFS，单步到结束 ---- */
+    await page.locator("#graphAlgo").selectOption("bfs");
+    await page.waitForTimeout(150);
+    const readSeq = async () => {
+      const t = await page.locator("#graphSeq").textContent();
+      return t.split("→").map((s) => s.trim()).filter(Boolean).map(Number);
+    };
+    /*
+     * 一步步点到底：用步骤信息栏的「第 k / N 步」判断，而不是点固定次数。
+     * 「下一步」到末尾会绕回第 0 步（和排序页/树页一致），点固定次数会绕圈。
+     */
+    const stepToEnd = async (sel) => {
+      for (let i = 0; i < 100; i++) {
+        const info = await page.locator("#graphStepInfo").textContent();
+        const m = info.match(/第 (\d+) \/ (\d+) 步/);
+        if (m && Number(m[1]) >= Number(m[2])) break;
+        await page.locator(sel).click();
+      }
+    };
+
+    const hashes = [];
+    const hashOf = () => (page.url().split("#")[1] || "");
+    hashes.push(hashOf());
+    for (let i = 0; i < 6; i++) {
+      await page.locator("#gStepNext").click();
+      hashes.push(hashOf());
+    }
+    ok("单步时 hash 随步骤变化（至少出现 4 个不同值）",
+      new Set(hashes).size >= 4, JSON.stringify(hashes));
+    ok("hash 里带着 gstep 字段",
+      hashes[hashes.length - 1].indexOf("gstep=") !== -1, hashes[hashes.length - 1]);
+
+    await stepToEnd("#gStepNext");
+    eq("BFS 走完后页面显示的访问序与 core 完全一致", await readSeq(), WANT_BFS);
+    eq("BFS 走完后已访问集合是全部 6 个结点",
+      await page.locator("#graphVisited").textContent(), "{0, 1, 2, 3, 4, 5}");
+
+    /* ---- 切 DFS 重跑 ---- */
+    await page.locator("#graphAlgo").selectOption("dfs");
+    await page.waitForTimeout(150);
+    eq("切 DFS 后回到第 1 步",
+      (await page.locator("#graphStepInfo").textContent()).startsWith("第 1 /"), true);
+    await stepToEnd("#gStepNext");
+    eq("DFS 走完后页面显示的访问序与 core 完全一致", await readSeq(), WANT_DFS);
+    ok("DFS 的伪代码首行与 BFS 不同（两段都真的渲染了）",
+      (await page.locator("#graphPseudo .pseudo-line").first().textContent()).indexOf("dfs") !== -1,
+      await page.locator("#graphPseudo .pseudo-line").first().textContent());
+    eq("DFS 走完后高亮行是「返回上一层」那行（第 4 行）",
+      await page.locator("#graphPseudo .pseudo-line.cur").getAttribute("data-line"), "4");
+
+    /* ---- 表示法切换：邻接矩阵 ⇄ 邻接表 ---- */
+    const stepBefore = await page.evaluate(() => window.__clab.graphPanel.step);
+    eq("邻接矩阵有 6 行 7 列表格", await page.locator("#graphMatrix table tbody tr").count(), 6);
+    eq("邻接矩阵表头 = 空头 + 6 列",
+      await page.locator("#graphMatrix table thead th").count(), 7);
+    ok("矩阵里当前访问结点那一行有高亮",
+      await page.locator("#graphMatrix table tbody tr.cur").count() === 1,
+      String(await page.locator("#graphMatrix table tbody tr.cur").count()));
+
+    await page.locator("#graphRepr").selectOption("list");
+    await page.waitForTimeout(150);
+    eq("切到邻接表后渲染出 6 个桶", await page.locator("#graphList .adj-bucket").count(), 6);
+    eq("邻接表里第 0 个桶的邻居是 1,2",
+      await page.locator("#graphList .adj-bucket").first().locator(".adj-chip").allTextContents(),
+      ["1", "2"]);
+    eq("切表示法不会丢步骤号（还在 DFS 的最后一帧）",
+      await page.evaluate(() => window.__clab.graphPanel.step), stepBefore);
+    eq("邻接表里当前访问结点的桶有高亮",
+      await page.locator("#graphList .adj-bucket.cur").count(), 1);
+    eq("hash 里换成 grep=list",
+      page.url().split("#")[1].indexOf("grep=list") !== -1, true);
+
+    /* ---- 刷新可复原：算法 / 表示法 / 步骤号 / 起点 ---- */
+    const beforeReload = {
+      algo: await page.evaluate(() => window.__clab.graphPanel.algo),
+      repr: await page.evaluate(() => window.__clab.graphPanel.repr),
+      step: await page.evaluate(() => window.__clab.graphPanel.step),
+      start: await page.evaluate(() => window.__clab.graphPanel.start),
+      seq: await readSeq()
+    };
+    await page.reload();
+    await page.waitForTimeout(300);
+    eq("刷新后算法复原", await page.locator("#graphAlgo").inputValue(), beforeReload.algo);
+    eq("刷新后表示法复原", await page.locator("#graphRepr").inputValue(), beforeReload.repr);
+    eq("刷新后步骤号复原",
+      await page.evaluate(() => window.__clab.graphPanel.step), beforeReload.step);
+    eq("刷新后起点复原",
+      await page.evaluate(() => window.__clab.graphPanel.start), beforeReload.start);
+    eq("刷新后页面显示的访问序与刷新前一致", await readSeq(), beforeReload.seq);
+
+    /* ---- 深链：起点 + 算法 + 表示法 + 步号一次复原 ---- */
+    await page.goto(PAGE + "#panel=graph&gstart=5&galgo=dfs&grep=matrix&gstep=3");
+    await page.waitForTimeout(300);
+    eq("深链把起点复原成 5",
+      await page.locator("#graphStart").inputValue(), "5");
+    eq("深链把算法复原成 dfs",
+      await page.locator("#graphAlgo").inputValue(), "dfs");
+    eq("深链把表示法复原成 matrix",
+      await page.locator("#graphRepr").inputValue(), "matrix");
+    eq("深链把步号复原成 3",
+      await page.evaluate(() => window.__clab.graphPanel.step), 3);
+    eq("从 5 出发的访问序前 2 个是 5,4",
+      (await readSeq()).slice(0, 2), [5, 4]);
+
+    /* ---- 非法 hash 不能把页面带进未知状态 ---- */
+    await page.goto(PAGE + "#panel=graph&galgo=nosuch&grep=nosuch");
+    await page.waitForTimeout(250);
+    eq("未知算法被忽略，落回 BFS",
+      await page.locator("#graphAlgo").inputValue(), "bfs");
+    eq("未知表示法被忽略，落回矩阵",
+      await page.locator("#graphRepr").inputValue(), "matrix");
+
+    /* ---- a11y：画布的文字替代、伪代码区与控制条 ---- */
+    eq("图画布是 role=img 且有文字替代",
+      await page.locator('#graphCanvas[role="img"][aria-label]').count(), 1);
+    ok("图画布的文字替代指向下方的访问顺序",
+      (await page.locator("#graphCanvas").getAttribute("aria-label")).indexOf("访问顺序") !== -1,
+      String(await page.locator("#graphCanvas").getAttribute("aria-label")));
+    eq("图单步条是 role=group 且有标签",
+      await page.locator('.step-bar[role="group"][aria-label="图遍历单步控制"]').count(), 1);
+
+    /* ---- 暂停键（真实浏览器里也验一遍） ---- */
+    await page.goto(PAGE + "#panel=graph");
+    await page.waitForTimeout(200);
+    eq("图页暂停键初始是「自动播放」", await page.locator("#gStepAuto").textContent(), "自动播放");
+    await page.locator("#gStepAuto").click();
+    eq("点开始后变成「暂停」", await page.locator("#gStepAuto").textContent(), "暂停");
+    await page.waitForTimeout(150);
+    await page.locator("#gStepAuto").click();
+    eq("再点一次就暂停（按钮回到「自动播放」）",
+      await page.locator("#gStepAuto").textContent(), "自动播放");
+    const pausedInfo = await page.locator("#graphStepInfo").textContent();
+    await page.waitForTimeout(500);
+    eq("暂停后真的不再前进（步号冻住）",
+      await page.locator("#graphStepInfo").textContent(), pausedInfo);
+
+    /* ---- 别的页签没被这轮改动破坏：排序页六算法仍在 ---- */
+    await page.goto(PAGE + "#panel=sort");
+    await page.waitForTimeout(200);
+    eq("排序页仍列出六种算法（图页签没有挤掉已有功能）",
+      await page.locator("#sortAlgo option").count(), 6);
+    await page.goto(PAGE + "#panel=tree");
+    await page.waitForTimeout(200);
+    eq("树页仍画出 7 个结点", await page.locator(".tnode").count(), 7);
+  }
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {

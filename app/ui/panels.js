@@ -15,6 +15,7 @@ const PANEL_IDS = {
   traps: "panel-traps",
   sort: "panel-sort",
   tree: "panel-tree",
+  graph: "panel-graph",
   debug: "panel-debug"
 };
 

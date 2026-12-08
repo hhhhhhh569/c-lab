@@ -26,6 +26,7 @@ import { initSearch } from "./ui/search.js";
 import { initTraps } from "./ui/traps.js";
 import { initSortPanel } from "./ui/sort-panel.js";
 import { initTreePanel } from "./ui/tree-panel.js";
+import { initGraphPanel } from "./ui/graph-panel.js";
 import { initDebugPanel } from "./ui/debug-panel.js";
 import { initRouter } from "./ui/router.js";
 
@@ -60,6 +61,7 @@ const codePanel = initCodePanel(CODE_FILES);
 const traps = initTraps();
 const sortPanel = initSortPanel({ sync: syncHash });
 const treePanel = initTreePanel();
+const graphPanel = initGraphPanel({ sync: syncHash });
 
 /* ---------- 进度 + 自测 ---------- */
 const progress = createProgress(bank, window.localStorage);
@@ -103,6 +105,7 @@ router = initRouter({
   },
   kmp: { load: (s) => { kmp.load(s); kmp.runCompare(); } },
   sort: { setAlgo: (k, st) => sortPanel.setAlgo(k, st) },
+  graph: { applyState: (s) => graphPanel.applyState(s) },
   code: { show: (i) => codePanel.showCode(i) }
 });
 
@@ -117,6 +120,6 @@ router.start();
 
 /* 供 E2E 与调试用：把这些实例挂出去，测试可以直接驱动它们 */
 window.__clab = {
-  quiz, kmp, codePanel, traps, sortPanel, treePanel, dbg, search, progress,
+  quiz, kmp, codePanel, traps, sortPanel, treePanel, graphPanel, dbg, search, progress,
   listDemo, router, tabs
 };
