@@ -1,7 +1,7 @@
 # AGENTS.md — c-lab 交接约定
 
 > 给接手的 AI / 未来的自己看。**先读完这一页再动手。**
-> 最后更新：2026-12-08（P3 排序可视化收尾）
+> 最后更新：2026-12-08（P3 收尾：当前状态改为现查，不再硬编码 sha/run id）
 
 ## 一句话
 
@@ -32,9 +32,13 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 ## 当前状态
 
 - **已完成阶段**：P0 练习闭环 → P1 单文件拆分与构建链 → P2 可视化（链表 / KMP / 树 / C 陷阱 / 改错练习）→ **P3 排序可视化（6 算法）**
-- **当前 commit**：`9f16482`（`9f1648296980a2af757b4118e5ccd926d312aee8`）「恢复排序页的快速排序、二选归并、堆排序」
-- **CI 状态**：run 47821331967（build-and-deploy）**verify / build / deploy 三个 job 全 success**
-- **产物**：`index.html` 215943 字节，源码指纹 `22678b5c889ccc514878f1995ac65367`（44 个参与构建的源文件），线上与本地产物逐字节一致
+- **当前 commit / CI**：**不在此处硬编码**——commit sha 与 run id 会因「提交这份文档」本身而过期。现查：
+  ```bash
+  git -C <repo> log -1 --oneline          # 或 GitHub API: /repos/hhhhhhh569/c-lab/commits?per_page=1
+  # CI 结论：/repos/hhhhhhh569/c-lab/actions/runs?per_page=1 → status=completed 且 conclusion=success
+  ```
+  撰写时快照（2026-12-08）：commit `9f16482`、run 47821331967（build-and-deploy）verify/build/deploy 三 job 全 success；此后 AGENTS.md 已单独提交两次，**以命令输出为准**。
+- **产物**：`index.html` 215943 字节，源码指纹 `22678b5c889ccc514878f1995ac65367`（44 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
 - **排序页**：**6 种算法全部可用**——冒泡 / 简单选择 / 直接插入 / 快速 / 二路归并 / 堆排序。下拉 6 项、对比表 6 行，全部走同一套单步执行器（柱状图 + 伪代码当前行高亮 + 比较/交换写入计数 + hash 复原）
 - **E2E 基准**：`e2e-baseline.json` 的 `minCases = 120`，实际跑出 **124** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证
 
