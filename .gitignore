@@ -25,6 +25,10 @@ build/
 .gcc.log
 _*.txt
 
+# 反向验证生成的临时基准/日志，以及 playwright 的临时目录
+_neg/
+.tmpwork/
+
 # CI 部署目录
 .pages-artifact/
 

@@ -73,7 +73,7 @@ echo "===== 汇总行校验器自身（反向用例：损坏的日志必须被�
 if node tools/test-summary-gate.mjs; then echo "[OK] summary-gate"; else echo "[FAIL] summary-gate"; FAIL=1; fi
 
 echo ""
-echo "===== E2E 基准（e2e-baseline.json 只升不降） ====="
+echo "===== E2E 基准（tools/e2e-baseline.json 只升不降） ====="
 # 基准是「断言数下界」。它唯一的敌人就是被人往下调——为了让红灯变绿而改成 10，
 # 闸门就成了摆设，而 diff 里只是一个数字。所以「不得低于历史最高」做成硬校验。
 if node tools/check-baseline.mjs; then echo "[OK] baseline"; else echo "[FAIL] baseline"; FAIL=1; fi
@@ -81,6 +81,14 @@ if node tools/check-baseline.mjs; then echo "[OK] baseline"; else echo "[FAIL] b
 echo ""
 echo "===== 基准守卫自身（反向用例：调低必须被拦） ====="
 if node tools/test-baseline-guard.mjs; then echo "[OK] baseline-guard"; else echo "[FAIL] baseline-guard"; FAIL=1; fi
+
+echo ""
+echo "===== 基准双向比较（反向用例：低于基准必须红灯） ====="
+# 上一步验的是「基准文件本身不许被调低」，这一步验的是「跑出来的断言数
+# 低于基准必须红、高于基准只提示不改」。两者缺一不可：文件合法也可能
+# 因为这次少跑了断言而需要红灯，而那正是「断言被删还报绿」的漏网口。
+# 要起真实浏览器；本机 WSL 下必然 SKIP（跳过 ≠ 通过）。
+if node tools/test-baseline-gate.mjs; then echo "[OK] baseline-gate"; else echo "[FAIL] baseline-gate"; FAIL=1; fi
 
 echo ""
 echo "===== E2E（真实浏览器：答题 → 解析 → 刷新后进度还在） ====="

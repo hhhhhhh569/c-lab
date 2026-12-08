@@ -1,7 +1,7 @@
 # AGENTS.md — c-lab 交接约定
 
 > 给接手的 AI / 未来的自己看。**先读完这一页再动手。**
-> 最后更新：2026-12-08（P3 收尾：当前状态改为现查，不再硬编码 sha/run id）
+> 最后更新：2026-12-08（E2E 断言数基准改为双向比较）
 
 ## 一句话
 
@@ -40,7 +40,8 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
   撰写时快照（2026-12-08）：commit `9f16482`、run 47821331967（build-and-deploy）verify/build/deploy 三 job 全 success；此后 AGENTS.md 已单独提交两次，**以命令输出为准**。
 - **产物**：`index.html` 215943 字节，源码指纹 `22678b5c889ccc514878f1995ac65367`（44 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
 - **排序页**：**6 种算法全部可用**——冒泡 / 简单选择 / 直接插入 / 快速 / 二路归并 / 堆排序。下拉 6 项、对比表 6 行，全部走同一套单步执行器（柱状图 + 伪代码当前行高亮 + 比较/交换写入计数 + hash 复原）
-- **E2E 基准**：`e2e-baseline.json` 的 `minCases = 120`，实际跑出 **124** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证
+- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 120`，实际跑出 **124** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
+- **本轮注意**：基准已从仓库根迁到 `tools/`；根目录若再冒出 `e2e-baseline.json` 会被 `check-baseline.mjs` 直接判红（两份基准等于没有基准）
 
 ## 已知环境差异（本机 vs CI）
 
@@ -55,8 +56,9 @@ CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `
 ## 验证方式
 
 ```bash
-bash verify.sh                # 全量：构建一致性 + 自包含 + C 编译 + 题库 + core + ui + node:test + summary-gate + baseline + baseline-guard + E2E
+bash verify.sh                # 全量：构建一致性 + 自包含 + C 编译 + 题库 + core + ui + node:test + summary-gate + baseline + baseline-guard + baseline-gate + E2E
 node tools/e2e.mjs            # Windows 侧真跑 E2E（本机唯一能验 E2E 的方式）
+node tools/test-baseline-gate.mjs   # 反向验证「低于基准红灯 / 高于基准只提示」（要真实浏览器）
 npm run build                 # 改完 app/ 或 data/ 必须跑
 node tools/check-build.mjs    # 只验产物是否等于重建结果
 ```

@@ -31,6 +31,10 @@ import { chromium } from "playwright-core";
 // 它要能在不启动浏览器的 test-core 里被断言，且格式是对外承诺的一部分。
 // 不放进 app/core/：那样会被算进「参与构建的源」，改它就误报产物指纹不一致。
 import { formatSummary } from "./summary.mjs";
+// 基准的读文件与双向比较判定（纯函数，可单测）。理由见该文件头部：
+// 判定要在「低于基准必须红 / 高于基准只提示不自动改」两个相反方向上都被锁住，
+// 而 e2e.mjs 里这段要先起浏览器才跑得到。
+import { readBaseline, judgeOutcome, raiseHint } from "./baseline.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -72,23 +76,18 @@ async function resolveBrowser() {
  * 断言数下界。写在浏览器解析之前，因为「跳过」分支的汇总行也要报出真实闸门值
  * （报 0 会让人以为没有闸门）。const 不提升，位置必须在使用点之前。
  *
- * 值来自仓库根的 e2e-baseline.json：把基准放进可审阅的文件，
+ * 值来自 tools/e2e-baseline.json：把基准放进可审阅的文件，
  * 好处是「这次把门槛调低了多少」在 diff 里看得见，而不是藏在一个常量里。
- * 文件缺失/损坏时退回 70（老值），并明确打一行提示——静默退回会让人以为
- * 基准还在生效。
+ * 文件缺失/损坏时退回 FALLBACK_MIN_CASES，并明确打一行提示——静默退回
+ * 会让人以为基准还在生效。
+ *
+ * 读文件与「双向比较」的判定都放在 tools/baseline.mjs（纯函数），
+ * 因为这里的代码要先起浏览器才跑得到，没法单测；而判定的两条边界方向相反
+ * （低了必须红、高了只提示），必须被断言锁住。
  */
-function readMinCases() {
-  try {
-    const p = path.join(root, "e2e-baseline.json");
-    const j = JSON.parse(fs.readFileSync(p, "utf8"));
-    if (Number.isInteger(j.minCases) && j.minCases > 0) return j.minCases;
-    console.log("WARN e2e-baseline.json 里 minCases 不合法，退回 70");
-  } catch (e) {
-    console.log("WARN 读不到 e2e-baseline.json（" + e.message + "），退回 70");
-  }
-  return 70;
-}
-const MIN_CASES = readMinCases();
+const BASELINE = readBaseline(root, { file: process.env.CLAB_BASELINE_FILE || undefined });
+if (BASELINE.warning) console.log("WARN " + BASELINE.warning);
+const MIN_CASES = BASELINE.minCases;
 
 const choice = await resolveBrowser();
 if (!choice) {
@@ -713,16 +712,28 @@ try {
 /*
  * 真正的闸门：必须是「跑够了断言且全过」才算通过。
  * 位置在断言全部执行之后、退出之前，这样「用例数不足」也会体现在退出码里。
- * MIN_CASES 是下界而不是精确值，用例数会随功能增长——只涨不跌，
- * 所以删掉断言会立刻在这里暴露，新增断言则不必同步改这个数。
+ *
+ * **双向比较**（判定理在 tools/baseline.mjs 的 judgeOutcome，此处只做 I/O）：
+ *   actual <  基准 —— 红。这是唯一的失败方向：断言被删、某一步静默空跑，
+ *                    都会让实际条数掉下去，而退出码仍然是 0。
+ *   actual == 基准 —— 绿，不吭声。
+ *   actual >  基准 —— 绿，但打一行 HINT 提示抬高基准。**不自动改文件**：
+ *                    基准是下界、是「只升不降」的承诺，自动改等于让闸门自己
+ *                    跟着实现走，那它就再也拦不住任何回退。
  *
  * 先快照 ran 再调 ok()：这样「报告的数字」和「用来判断的数字」显式是同一个，
  * 读代码时不必去推敲「ok() 会不会把闸门自己也数进去」。
  * （实测两种写法等价：label 与条件都在 ok() 自增之前求值，所以不存在差 1。）
  */
 const ran = cases;
-ok("断言数 " + ran + " >= " + MIN_CASES + "（防止空跑或断言被删还报绿）", ran >= MIN_CASES,
-  "实际只有 " + ran + " 条");
+const gateResult = judgeOutcome(ran, MIN_CASES);
+ok(gateResult.gateLine, !gateResult.fail, gateResult.detail);
+
+/* 高于基准：只提示，绝不写回基准文件。 */
+if (gateResult.hintLine) {
+  console.log(gateResult.hintLine);
+  console.log(raiseHint(gateResult));
+}
 
 console.log(fail === 0 ? "ALL PASS" : "FAILURES: " + fail);
 /*

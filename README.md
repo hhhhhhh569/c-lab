@@ -305,6 +305,7 @@ node tools/check-selfcontained.mjs  # 产物自包含：无外链 script/link、
 gcc -Wall -Wextra -std=c11 c-src/*.c    # 单独看某个文件
 node tools/check-questions.mjs  # 题库：字段、id 唯一、答案分布、章节覆盖、whyNot 完整性
 node tools/check-baseline.mjs   # E2E 基准只升不降（--raise N 往上调）
+node tools/test-baseline-gate.mjs  # 反向验证：低于基准必须红灯、高于基准只提示不改（要真实浏览器）
 node tools/test-core.mjs        # core 纯函数「对拍」：KMP（含 nextval 优化位）、暴力/KMP 对拍、抽题、进度、间隔重复、诊断推荐、搜索、高亮、Godbolt、链表（含内存与单步快照）、排序（含精确计数与伪代码行号）、树、改错判分
 node tools/test-ui.mjs          # ui 面板：表格行列数（含虚拟内存表）、单步播放、三个题型、六种抽题模式、推荐区渲染与动作、今日复习入口与角标、whyNot 渲染、KMP 并排与对比、搜索跳转、排序页六算法下拉/对比表/伪代码高亮与 setAlgo 复原
 node --test tools/unit/*.test.mjs   # node:test 单测：每个纯函数一个 test，边界值写清「为什么是这个值」
@@ -395,13 +396,14 @@ SUMMARY cases=124 fail=0 skip=0 gate=120 verdict=pass
 
 跳过分支没有断言闸门行（没跑就没有「断言数 N >= M」），所以 `check-summary.mjs` 只在这种分支跳过对账、改核「`skip=1` 且 `cases=0`」——否则本机每次必然的跳过都会被判成红灯，最后只能把校验关掉。
 
-### E2E 基准（`e2e-baseline.json`，只升不降）
+### E2E 基准（`tools/e2e-baseline.json`，只升不降）
 
-闸门的下界不写在代码常量里，而是放在仓库根的 **`e2e-baseline.json`**：这样"这次把门槛调低了多少"会出现在 diff 里，而不是藏进一个数字改动。
+闸门的下界不写在代码常量里，而是放在 **`tools/e2e-baseline.json`**（和守卫、反向验证脚本同目录）：这样"这次把门槛调低了多少"会出现在 diff 里，而不是藏进一个数字改动。
 
 ```json
 {
   "minCases": 120,
+  "minE2ECases": 120,
   "history": [
     { "date": "2026-12-06", "minCases": 70,  "note": "断言闸门首次落地" },
     { "date": "2026-12-06", "minCases": 86,  "note": "双向联动 + 播放暂停 + a11y" },
@@ -411,13 +413,24 @@ SUMMARY cases=124 fail=0 skip=0 gate=120 verdict=pass
 }
 ```
 
-三条硬规则：
+**双向比较**（判定在 `tools/baseline.mjs` 的 `judgeOutcome`，纯函数、有单测）：
+
+| 实际断言数 | 结果 | 为什么 |
+|---|---|---|
+| `< minCases` | **红灯**（非 0 退出） | 断言被删、或某一步静默空跑却仍报绿，只有计数能拦住 |
+| `== minCases` | 绿，不吭声 | 正常形态 |
+| `> minCases` | 绿 + 一行 `HINT cases=N gate=M action=raise` | 功能变多了该抬基准，但**不自动改文件** |
+
+「不自动改」是硬约束：基准是下界、是「只升不降」的承诺。脚本自己去追实现，闸门就再也拦不住任何回退。
+
+四条硬规则：
 
 1. **只升不降。** `tools/check-baseline.mjs` 会拒绝 `minCases` 低于 `history` 里的历史最高值。
 2. **改基准必须留痕。** `history` 末条必须与当前 `minCases` 相等；它同时校验历史单调不减。
-3. **守卫本身要被验证。** `tools/test-baseline-guard.mjs` 构造四份坏基准（调到历史最高以下、与末条不一致、历史非单调、非正整数），逐条确认 `check-baseline.mjs` 真的会红——否则守卫就是摆设。
+3. **守卫本身要被验证。** `tools/test-baseline-guard.mjs` 构造五份坏基准（调到历史最高以下、与末条不一致、历史非单调、非正整数、`minE2ECases` 打架），逐条确认 `check-baseline.mjs` 真的会红——否则守卫就是摆设。
+4. **双向比较也要被反向验证。** `tools/test-baseline-gate.mjs` 用 `CLAB_BASELINE_FILE` 指临时基准跑**真实 E2E**：基准 999 必须红灯、基准=实际+1 也必须红灯、基准 1 必须绿并出现 `HINT` 且基准文件哈希不变。这才是「低于基准会红灯」的正向证据，不是推理。
 
-加功能时往上调：`node tools/check-baseline.mjs --raise 120`（它只会往高里调，给低了直接拒绝）。
+加功能时往上调：`node tools/check-baseline.mjs --raise 124`（它只会往高里调，给低了直接拒绝）。E2E 跑完若打了 `HINT`，就说明该抬了。
 
 ### E2E 怎么跑
 
