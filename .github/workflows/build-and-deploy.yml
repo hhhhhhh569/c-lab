@@ -1,10 +1,36 @@
 name: build-and-deploy
 
+# 只在 main 上「源码/数据/脚本」有变化时才跑。
+#
+# paths-ignore 的安全边界（为什么只敢忽略这两条）：
+#   1) 源码指纹（tools/fingerprint.mjs 的 SOURCE_PATHS）只覆盖
+#      app/index.html、app/styles.css、app/main.js、app/core、app/ui、app/data、
+#      data/questions.json、c-src、vite.config.js、package.json。
+#      根目录的 *.md 与 LICENSE 都不在其中，改它们不会改动指纹，
+#      check-build 也不会因为「改了文档没重建」而需要红灯。
+#   2) 这些文件不参与构建：vite 只读 app/ 与 data/，publish 只写根 index.html，
+#      所以改文档不会让产物多一个字节，不需要 npm run build。
+#   3) 它们也不是 E2E 的输入：e2e.mjs 打开的是 file:// 下的 index.html，
+#      断言全在页面行为上，读不到 README/AGENTS。
+#   4) 因此「文档改动 → 跳过 CI」不会削弱任何一道闸门；
+#      而**文档与源码混在同一个 push 里时不会跳过**（paths-ignore 要求
+#      本次改动的所有文件都命中清单才会跳过），源码改动照旧全量校验。
+#
+# 刻意**不**用 '**/*.md'：指纹对 app/core、c-src 等目录是**递归且不按扩展名过滤**的，
+# 所以 app/core/notes.md、c-src/x.md 这类文件**会**进指纹。
+# 用 '**/*.md' 会制造「改了被指纹的 .md 却不触发 CI」的盲区。
+# 根目录的 '*.md'（GitHub 的 * 不跨 /）恰好只覆盖真正无关的根级文档。
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '*.md'
+      - 'LICENSE'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '*.md'
+      - 'LICENSE'
   workflow_dispatch:
 
 # Pages 部署需要这两个权限；id-token 用于 deploy-pages 的 OIDC 校验
@@ -13,15 +39,23 @@ permissions:
   pages: write
   id-token: write
 
-# 同一分支只保留最新一次部署，避免并发推送互相覆盖
+# 同一 workflow + 同一 ref 只保留最新一次：连续 push 时旧 run 直接 cancelled，
+# 不再排队把后面那次挤到几分钟后。
+# 注意 deploy 也在同一 group 里，所以「正在部署时又来一次 push」会取消上一次部署；
+# 这是有意的取舍——最后落地的一定是最新一次 run 的部署结果。
+# （若将来发现取消部署会让 Pages 状态难看，正确做法是把 deploy 拆成独立 workflow，
+#   而不是给这个 group 关掉 cancel-in-progress。）
 concurrency:
-  group: pages-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   # 先把「代码是否还能通过全部校验」和「产物是否与源码一致」查清楚，
   # 不合格就不部署。这一步包含六个 C 文件的 gcc 编译、KMP/抽题的对拍、
   # node:test 单测，以及一次真实浏览器的 E2E（答题 → 解析 → 刷新后进度还在）。
+  #
+  # 这一步**不限定分支**：PR 也是它要拦的对象。把 verify 收窄到 main，
+  # 等于让 PR 在合并前不受任何校验，闸门就只剩「合并之后才发现红了」。
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -37,6 +71,9 @@ jobs:
 
       # 校验脚本本身不依赖浏览器（浏览器缺失就 SKIP），这里补上，
       # 让 E2E 在 CI 里真正跑起来而不是被跳过。
+      # --with-deps 在缓存命中时也照常执行：系统库（libnss3、中文字体等）装在
+      # 系统路径下、不在我们缓存的目录里，省掉它会把「缺库导致 E2E 起不来」
+      # 变成随机红。缓存的收益只在下载那一段，不包含 apt 那一段。
       - name: 安装 E2E 用的浏览器
         run: |
           npm i --no-save playwright
@@ -89,7 +126,10 @@ jobs:
 
   deploy:
     needs: build
-    # 只有 main 上的推送（或手动触发）才部署；PR 只做构建校验
+    # 只有 main 上的推送（或手动触发）才部署；PR 只做构建校验。
+    # build 也**不**限分支：PR 必须证明「改了源码后产物能重建且与提交一致」，
+    # 那是 verify 之外的第二道（逐字节）确认，收窄到 main 就让 PR 少一层保护。
+    # 真正不能跑在 PR 上的只有「发布」这个动作本身。
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
