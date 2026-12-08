@@ -34,3 +34,11 @@ _neg/
 
 # 日志
 *.log
+
+# Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9）
+# 早前一次 `git push` 卡在凭据提示、输出被重定向到了 CON，于是留下了这个文件。
+# 它从未入库（git ls-files / HEAD tree 都没有），但会以 ??. 形式挂在 git status 里。
+CON
+PRN
+AUX
+NUL
