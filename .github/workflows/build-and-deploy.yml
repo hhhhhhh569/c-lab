@@ -69,6 +69,32 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      # 缓存 key 与安装命令共用的版本号来源。
+      # 为什么不直接用 `npm i --no-save playwright`（装 latest）再拿 lock 哈希做 key：
+      #   package-lock 里只有 devDependency playwright-core，完整版 playwright 是
+      #   现装的、不在 lock 里；lock 不变时 latest 仍可能升版 → 它要求的 chromium
+      #   修订号跟着变 → 「命中」一个装着别的修订号的浏览器目录，E2E 起不来或跑错版本。
+      # 改从 lock 里读出 playwright-core 的精确版本（与 chromium 修订号一一对应），
+      # 缓存 key 和安装命令都用它：升版本必须动 lock，key 自然失效，不存在静默错配。
+      - name: 读取 Playwright 版本
+        id: pw
+        run: |
+          PW_VERSION="$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")"
+          echo "version=$PW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "playwright-core 版本：$PW_VERSION"
+
+      # 浏览器二进制约 325 MiB（chromium 199.3 + headless shell 125.7 + ffmpeg 2.2）。
+      # actions/cache 是 GitHub 自家的一手 action（非第三方），且 setup-node 的
+      # cache: npm 只覆盖 node_modules、不覆盖 ~/.cache/ms-playwright，故必须单独缓存。
+      # 按任务要求 pin 到 commit sha：0057852 = v4.3.0。
+      # 不配 restore-keys：浏览器目录按修订号精确对应，模糊命中只会拿到错的版本。
+      - name: 缓存 Playwright 浏览器
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-ms-playwright-${{ steps.pw.outputs.version }}-chromium
+
       # 校验脚本本身不依赖浏览器（浏览器缺失就 SKIP），这里补上，
       # 让 E2E 在 CI 里真正跑起来而不是被跳过。
       # --with-deps 在缓存命中时也照常执行：系统库（libnss3、中文字体等）装在
@@ -76,7 +102,7 @@ jobs:
       # 变成随机红。缓存的收益只在下载那一段，不包含 apt 那一段。
       - name: 安装 E2E 用的浏览器
         run: |
-          npm i --no-save playwright
+          npm i --no-save playwright@${{ steps.pw.outputs.version }}
           npx playwright install --with-deps chromium
 
       - name: 校验（构建一致性 + C 编译 + 题库 + core + ui + node:test + E2E）
