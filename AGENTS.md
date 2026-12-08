@@ -60,6 +60,33 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 
 CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `OK ...`，以及纯 ASCII 的 `SUMMARY cases=N fail=0 skip=0 gate=M verdict=pass`。本机的 `[SKIP]` 是合法分支，不是失败——不要为了「全绿」把校验关掉。
 
+### CI 配置（2026-12-08 优化，`build-and-deploy.yml`）
+
+- **concurrency**：`group: ${{ github.workflow }}-${{ github.ref }}` + `cancel-in-progress: true`。连续 push 只跑最新一次，旧 run 直接 `cancelled`，不再排队。实测：push `f741bbb` 时，前一次 run 在 41 秒后被取消。
+- **paths-ignore**：只有 `'*.md'`（根目录）与 `'LICENSE'`。**不要改成 `'**/*.md'`**——指纹对 `app/core`、`c-src` 等目录是递归且不按扩展名过滤的，`app/core/notes.md` 这类文件**会**进指纹；用 `**/*.md` 会制造「改了被指纹的文件却不跑 CI」的盲区。文档与源码混在同一个 push 里时不会跳过（需全部命中才跳过）。
+- **缓存**：`setup-node` 的 `cache: npm` 覆盖 `node_modules`（约 21 MB）；`actions/cache` 单独缓 `~/.cache/ms-playwright`（约 325 MiB）。浏览器缓存的 key 用**从 `package-lock.json` 读出的 playwright-core 精确版本**，**不用 lock 文件哈希**——完整版 playwright 是 `--no-save` 现装的、不在 lock 里，lock 不变时它仍可能升版并要求另一个 chromium 修订号，lock 哈希会「命中」错的目录。缓存的收益只在下浏览器那一段：实测下载 8s → 0s；`--with-deps` 的 apt 段（3–78s，随镜像速度波动）不受缓存影响，必须保留，否则缺系统库会变成随机红。
+- **分支限定**：只有 `deploy` 限 `main`。`verify` / `build` **不限**——PR 也要过全量校验与逐字节产物比对，收窄到 main 等于让 PR 合并前不受任何检查。
+- 三个 job 在 `github.com/hhhhhhh569/c-lab/actions` 里看；断言数闸门仍是 `217`。
+
+### 本机跑 `verify.sh` 的 TMPDIR 陷阱（2026-12-08 记）
+
+本会话里 `%TEMP%`（`C:\Users\qwe\AppData\Local\Temp`）对进程**不可写**时，会出现一串**看起来像代码坏了**的假红，实际全是临时目录权限：
+
+- `gcc` 报 `Cannot create temporary file in ...: Permission denied` → 六个 C 文件全 `[COMPILE FAIL]`
+- Playwright 报 `EPERM: operation not permitted, mkdtemp '...\Temp\playwright-artifacts-XXXXXX'` → E2E 连带 `baseline-gate` 全红
+
+绕过（不要改仓库里任何脚本）：把临时目录指到仓库内可写路径，**用 Windows 正斜杠或反斜杠写法**，不要用 `/c/...`（MSYS 会把它拼成 `C:\c\...` 而报 `No such file or directory`）：
+
+```bash
+mkdir -p .tmpwork/tmp
+env TMPDIR='C:/Users/qwe/.dsh/projects/c-lab/.tmpwork/tmp' \
+    TMP='C:/Users/qwe/.dsh/projects/c-lab/.tmpwork/tmp' \
+    TEMP='C:/Users/qwe/.dsh/projects/c-lab/.tmpwork/tmp' \
+    bash verify.sh
+```
+
+`.tmpwork/` 已在 `.gitignore` 里。**判断是「环境假红」而不是「代码真红」的方法**：`gcc` 单独编译同一个文件成功，但 `verify.sh` 里六个全挂在同一句 `Cannot create temporary file`。
+
 ### 本机 git 环境（2026-12-08 记）
 
 - **本地 `.git` 曾被误移**（用户迁移操作所致），已重建并用 `git fetch --unshallow` 补全至 **67 提交**（非浅克隆）；当前 `HEAD == origin/main == e339688`。
