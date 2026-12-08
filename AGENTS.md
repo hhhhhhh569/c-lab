@@ -53,7 +53,7 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 | `bash verify.sh` 的 E2E | **必然 `[SKIP]`** | **真跑** |
 | 原因 | WSL 的 bash 里 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge；反向调 `node.exe` 报 `Exec format error` | 下载 chromium，`CLAB_REQUIRE_E2E=1` 强制真跑 |
 | 要验 E2E | 必须在 Windows 侧 `node tools/e2e.mjs` | 无需额外操作 |
-| 根目录的 `CON` 文件 | **存在**（35 字节，内容 `Username for 'https://github.com': `）。**未跟踪**：`git ls-files CON` 空、`HEAD:CON` 不存在、全新 clone 里也没有它，但因为不在 `.gitignore` 里，它会以 `?? CON` 挂在 `git status` 上 | **不存在**（从未入库，CI 的 checkout 里没有这个文件，所以不影响 clone / 构建 / CI） |
+| 根目录的 `CON` 文件 | **存在**（35 字节，内容 `Username for 'https://github.com': `）。**未跟踪**：`git ls-files CON` 空、`git cat-file -t HEAD:CON` 报 not exist、全新 clone 里也没有它。**已被 `.gitignore` 忽略**（`git check-ignore -v CON` 命中 `.gitignore` 里的规则），所以 `git status --porcelain` 里不再出现 `?? CON`，只在 `--ignored` 里以 `!! CON` 出现 | **不存在**（从未入库，CI 的 checkout 里没有这个文件，所以不影响 clone / 构建 / CI） |
 
 **关于根目录的 `CON`**：Windows 把 `CON` 当成控制台设备名，所以正常读写这个路径会直接挂住（不是报错，是无限等待——实测 `head -c 100 CON` 会一直卡到超时）。要看内容必须用扩展路径前缀 `\\?\<绝对路径>\CON`：由此确认它是一行 `Username for 'https://github.com': `，是本机早前某次 `git push` 卡在凭据提示、输出被重定向到 `CON` 留下的残骸（`D:\c-lab\CON` 是同一份内容的另一处残留）。**它从未入库**（`git ls-files CON` 为空、`git cat-file -t HEAD:CON` 报 not exist、全新 clone 里没有），所以不影响 clone、构建与 CI。**处置：加进 `.gitignore`（连同类设备名 CON/PRN/AUX/NUL 一起），不删除**——它没有敏感内容、删了也无法阻止下次再被重定向出来，而忽略规则能让 `git status` 保持干净、同时留一条「这里为什么会有个 CON」的线索。
 
