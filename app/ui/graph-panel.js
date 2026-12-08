@@ -1,10 +1,16 @@
 /*
- * 「图」页签：BFS / DFS 遍历动画 + 邻接矩阵 / 邻接表切换。
+ * 「图」页签：BFS / DFS 遍历 + Dijkstra 最短路动画 + 邻接矩阵 / 邻接表切换。
  *
  * 分工和排序页、树页一致：
  *   core/graph.js 产出步骤数组（纯函数，可断言），本文件只按 index 画。
- *   UI 不做任何遍历推演——包括「下一步访问谁」「队列里现在有谁」
+ *   UI 不做任何算法推演——包括「下一步访问谁」「队列里现在有谁」「dist 现在是多少」
  *   这些全部来自步骤记录，避免 UI 与 core 各算一套然后悄悄分叉。
+ *
+ * 三种算法共用同一套执行器（同一个 steps 数组、同一组单步/自动/暂停按钮、
+ * 同一个伪代码高亮区）。差异只在两处，且都是**数据驱动**的：
+ *   ① 伪代码取 PSEUDO_CODE[algo]，行号来自步骤的 line；
+ *   ② dist / pred 读数区只在 dijkstra 时显示（其它算法没有这两个量）。
+ * 所以新增 Dijkstra 不需要第二套播放器，也不会让 BFS/DFS 的行为变一点。
  *
  * 写 hash 只有 router 一条路径：本面板通过注入的 sync(state) 调 router.sync，
  * 自己绝不碰 location.hash。
@@ -12,7 +18,7 @@
 import { $, el } from "./dom.js";
 import {
   GRAPH_ALGOS, GRAPH_REPRS, PSEUDO_CODE, adjacency, adjacencyMatrix, adjacencyList,
-  runTraversal, visitOrder
+  runTraversal, visitOrder, weightMap, shortestPath
 } from "../core/graph.js";
 import { GRAPH_REPRS as REPR_KEYS, GRAPH_ALGOS as ALGO_KEYS } from "../core/hash.js";
 import { GRAPH_SETS, GRAPH_CANVAS, GRAPH_NOTES } from "../data/graph.js";
@@ -25,14 +31,21 @@ export function initGraphPanel(hooks) {
   const canvas = $("graphCanvas");
   const pseudoBox = $("graphPseudo");
   const seqEl = $("graphSeq");
+  const seqLabel = $("graphSeqLabel");
   const frontierEl = $("graphFrontier");
   const visitedEl = $("graphVisited");
+  const visitedLabel = $("graphVisitedLabel");
   const noteEl = $("graphNote");
   const stepInfo = $("graphStepInfo");
   const matrixBox = $("graphMatrix");
   const listBox = $("graphList");
   const reprHint = $("graphReprHint");
   const autoBtn = $("gStepAuto");
+  const distBlock = $("graphDistBlock");
+  const distEl = $("graphDist");
+  const predEl = $("graphPred");
+  const settledEl = $("graphSettled");
+  const pathHint = $("graphPathHint");
 
   /* 下拉项与白名单同源（GRPH_KEYS 是唯一真源，这里不另抄一份清单） */
   ALGO_KEYS.forEach((k) => {
@@ -113,14 +126,20 @@ export function initGraphPanel(hooks) {
     const { r } = GRAPH_CANVAS;
     /* 邻接表只算一次：每个结点都重算一遍会让「孤立点」判断变成 n 次建表 */
     const adj = adjacency(g);
+    const isDk = state.algo === "dijkstra";
+    const wm = weightMap(g);
     canvas.innerHTML = "";
     canvas.style.width = GRAPH_CANVAS.w + "px";
     canvas.style.height = GRAPH_CANVAS.h + "px";
     canvas.style.position = "relative";
 
     const visitedSet = new Set(step ? step.visited : []);
+    /* Dijkstra 的「已确定集合」与 BFS/DFS 的「已访问序列」是同一个字段，语义各自成立 */
+    const settledSet = new Set(step && step.settled ? step.settled : visitedSet);
     const cur = step ? step.node : null;
     const hiEdge = step && step.edge ? step.edge.slice().sort((a, b) => a - b).join("-") : null;
+    /* 结点升序一次算好：dist/pred 数组的下标就是它，逐个结点重排会写叉 */
+    const sortedNodes = (g.nodes || []).slice().sort((a, b) => a - b);
 
     /* 连线画在底下（先 append），结点后 append 就能盖住线头 */
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -142,6 +161,24 @@ export function initGraphPanel(hooks) {
       line.setAttribute("stroke-width", on ? "3.5" : "2");
       line.setAttribute("data-edge", key);
       svg.appendChild(line);
+
+      /*
+       * 权重标签画在边的中点。只有 Dijkstra 才画：
+       * BFS/DFS 不看权，把数字摆在图上会让人以为它们也带权。
+       * 用 <text> 而不是 HTML 绝对定位，是为了跟着 SVG 一起缩放/裁剪。
+       */
+      if (isDk) {
+        const w = wm.get(key);
+        const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        txt.setAttribute("x", String((a.x + b.x) / 2));
+        txt.setAttribute("y", String((a.y + b.y) / 2));
+        txt.setAttribute("class", "gedge-w" + (on ? " cur" : ""));
+        txt.setAttribute("text-anchor", "middle");
+        txt.setAttribute("dominant-baseline", "middle");
+        txt.setAttribute("data-weight", key);
+        txt.textContent = String(w === undefined ? 1 : w);
+        svg.appendChild(txt);
+      }
     });
     canvas.appendChild(svg);
 
@@ -156,6 +193,7 @@ export function initGraphPanel(hooks) {
       box.textContent = String(n);
       box.setAttribute("data-node", String(n));
       if (visitedSet.has(n)) box.classList.add("visited");
+      if (isDk && settledSet.has(n)) box.classList.add("settled");
       if (cur === n) box.classList.add("cur");
       /*
        * 孤立点单独标出来：它在遍历里永远不会被访问，
@@ -164,6 +202,29 @@ export function initGraphPanel(hooks) {
       if (adj.get(n).length === 0) box.classList.add("isolated");
       const order = step ? step.visited.indexOf(n) : -1;
       if (order >= 0) box.title = "第 " + (order + 1) + " 个被访问";
+
+      /*
+       * Dijkstra：结点旁实时显示当前 dist。
+       * 值来自步骤快照（step.dist），UI 不自己累加——否则「显示」和「步骤」会分叉。
+       * ∞ 用 "∞" 而不是 Infinity：页面上写 Infinity 既长又不是数学符号。
+       *
+       * 徽标是**结点的兄弟元素**、绝对定位在结点右上角，而不是装进结点里：
+       * 结点自己的 textContent 必须仍然是编号本身（断言与读屏都按它认结点），
+       * 塞进去会让 textContent 变成 "0∞" 这种拼接串。
+       */
+      if (isDk && step && step.dist) {
+        const i = sortedNodes.indexOf(n);
+        const d = i >= 0 ? step.dist[i] : Infinity;
+        const badge = el("span", "gdist", d === Infinity ? "∞" : String(d));
+        badge.setAttribute("data-dist-node", String(n));
+        badge.style.left = (p.x + r - 8) + "px";
+        badge.style.top = (p.y - r - 6) + "px";
+        if (d === Infinity) badge.classList.add("inf");
+        if (settledSet.has(n)) badge.classList.add("settled");
+        canvas.appendChild(box);
+        canvas.appendChild(badge);
+        return;
+      }
       canvas.appendChild(box);
     });
 
@@ -171,12 +232,66 @@ export function initGraphPanel(hooks) {
      * 访问顺序与「已访问集合」分开显示：
      *   顺序是序列（0 → 1 → 2），集合是「走过哪些」。
      * 合成一句会让人以为集合是排序过的，而 BFS/DFS 的差别恰恰在序列上。
+     * Dijkstra 下这两个字段改叫「确定顺序 / 已确定集合」——它没有「访问」这一步，
+     * 只有「定下来」；沿用旧标签会让人以为它也在做遍历。
      */
     const seq = step ? step.visited : [];
+    if (seqLabel) seqLabel.textContent = isDk ? "确定顺序" : "访问顺序";
+    if (visitedLabel) visitedLabel.textContent = isDk ? "已确定集合" : "已访问集合";
     seqEl.textContent = seq.length ? seq.join(" → ") : "（还没开始）";
     visitedEl.textContent = seq.length
       ? "{" + seq.slice().sort((a, b) => a - b).join(", ") + "}"
       : "{}";
+  }
+
+  /*
+   * ---------- dist / pred 读数（只有 Dijkstra） ----------
+   * 下标与结点编号升序对齐，所以 [0,4,10,9,12,13] 里第 k 个数就是结点 k 的 dist。
+   * 不可达显示 ∞；前驱按题面约定显示 -1（**不写成「无」**：题面约定就是 -1，
+   * 页面上换一种写法，E2E 与手算对照时又要多翻译一次）。
+   */
+  function paintDistance(step) {
+    if (!distBlock) return;
+    if (state.algo !== "dijkstra") {
+      /*
+       * 收起读数区用 **.hidden 类**而不是 el.hidden 属性：
+       * .score-bar 带 display:flex，作者样式会盖过 UA 的 [hidden]{display:none}，
+       * 于是「设了 hidden 却还占版面」。全站隐藏都走带 !important 的 .hidden 类。
+       */
+      distBlock.classList.add("hidden");
+      if (distEl) distEl.textContent = "";
+      if (predEl) predEl.textContent = "";
+      if (settledEl) settledEl.textContent = "";
+      if (pathHint) { pathHint.classList.add("hidden"); pathHint.textContent = ""; }
+      return;
+    }
+    distBlock.classList.remove("hidden");
+    const fmt = (v) => (v === Infinity ? "∞" : String(v));
+    const dist = (step && step.dist) || [];
+    const pred = (step && step.pred) || [];
+    const unsettled = (step && step.frontier) || [];
+    if (distEl) distEl.textContent = "[" + dist.map(fmt).join(", ") + "]";
+    if (predEl) predEl.textContent = "[" + pred.join(", ") + "]";
+    if (settledEl) {
+      settledEl.textContent = "未确定集合 [" + (unsettled.join(" ") || "") + "]";
+    }
+    if (pathHint) {
+      /*
+       * 最短路径只在「算法真的结束」时显示：中途的 pred 还没定下来，
+       * 提前展示一条「现在的最短路径」会让它看起来像答案已经确定了。
+       * 判断依据是步骤类型 done（core 明确给出的终止帧），不是 UI 自己猜。
+       */
+      if (step && step.type === "done") {
+        const lastNode = state.graph.nodes[state.graph.nodes.length - 1];
+        const p = shortestPath(state.graph, state.start, lastNode);
+        pathHint.classList.remove("hidden");
+        pathHint.textContent = "最短路径（" + state.start + " → " + lastNode + "）：" +
+          (p.length ? p.join(" → ") : "不可达");
+      } else {
+        pathHint.classList.add("hidden");
+        pathHint.textContent = "";
+      }
+    }
   }
 
   /* ---------- 邻接矩阵 ---------- */
@@ -275,8 +390,10 @@ export function initGraphPanel(hooks) {
     stepInfo.textContent = total ? "第 " + (state.at + 1) + " / " + total + " 步" : "（没有步骤）";
     frontierEl.textContent = step
       ? (state.algo === "bfs" ? "队列 [" + (step.frontier.join(" ") || "") + "]"
+        : state.algo === "dijkstra" ? "未确定集合 [" + (step.frontier.join(" ") || "") + "]"
         : "递归栈 [" + (step.frontier.join(" ") || "") + "]")
       : "—";
+    paintDistance(step);
     paintPseudo(step ? step.line : 0);
     if (noteEl) {
       noteEl.innerHTML = step ? "<b>" + step.desc + "</b>" : "还没开始。";
@@ -434,6 +551,24 @@ export function initGraphPanel(hooks) {
     auto,
     /** 当前访问序列（与 core 的 visitOrder 一致），E2E 直接对账用。 */
     get order() { return visitOrder(state.steps.slice(0, state.at + 1)); },
+    /*
+     * 当前帧的 dist / pred / settled（Dijkstra）。
+     * 从**步骤快照**里取，不是重新跑一遍算法——E2E 要核对的就是
+     * 「页面上画出来的这一帧」与 core 记录的同一帧是否一致。
+     * 非 Dijkstra 时返回空数组，调用方按长度判空即可。
+     */
+    get dist() {
+      const s = state.steps[state.at];
+      return s && s.dist ? s.dist.slice() : [];
+    },
+    get pred() {
+      const s = state.steps[state.at];
+      return s && s.pred ? s.pred.slice() : [];
+    },
+    get settled() {
+      const s = state.steps[state.at];
+      return s && s.settled ? s.settled.slice() : [];
+    },
     get steps() { return state.steps; },
     get step() { return state.at; },
     get algo() { return state.algo; },

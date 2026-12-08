@@ -82,7 +82,17 @@ export function makeEl(tag) {
       if (i >= 0) this.children.splice(i, 1);
       return c;
     },
-    setAttribute(k, v) { this.attrs[k] = String(v); },
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      /*
+       * 真实 DOM 里 `class` 属性与 classList / className 是**同一份数据**的两个视图：
+       * setAttribute("class", "a b") 之后 classList.contains("a") 必为 true。
+       * 桩里若只存进 attrs，用 setAttribute 设的类就查不到——这是假失败
+       * （代码没错，断言错了），会诱使人去改对的代码。所以这里同步过去。
+       * SVG 元素常用 setAttribute 设 class，所以这条不是可选的。
+       */
+      if (k === "class") this.className = String(v);
+    },
     /*
      * 真实 DOM 里取一个没设过的属性返回 null（不是 undefined）。
      * 这里必须照做：自测的键盘支持用「getAttribute("data-qi") !== null」

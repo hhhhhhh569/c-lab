@@ -1,9 +1,15 @@
 /*
- * 图的遍历（BFS / DFS）：纯函数，不碰 DOM。
+ * 图的遍历（BFS / DFS）与单源最短路（Dijkstra）：纯函数，不碰 DOM。
+ *
+ * 三者共用同一个「步骤数组」执行器：core 产出每一步的快照，UI 只按 index 画，
+ * UI 里不重新推演算法——包括「下一步访问谁」「队列里现在有谁」「dist 现在是多少」
+ * 这些全部来自步骤记录，避免 UI 与 core 各算一套然后悄悄分叉。
  *
  * 图对象形状（由 app/data/graph.js 提供数据，本文件不认识具体那张图）：
- *   { nodes: [0,1,2,...], edges: [[u,v], ...], pos: { 结点: {x, y} } }
+ *   { nodes: [0,1,2,...], edges: [[u,v], ...], pos: { 结点: {x, y} },
+ *     weights: [[u,v,w], ...] }
  * edges 无向：一条边同时进两个端点的邻接表。
+ * weights 是可选的（BFS/DFS 用不上）：缺省时每条边按 1 计，见 dijkstraSteps 的说明。
  *
  * ============================================================
  * 两条**必须写死**的约定（断言与实现都按它们来，改任一条都会让断言变红）
@@ -97,6 +103,14 @@ export function adjacencyList(graph) {
 
 /** 伪代码。行号 1 起，步骤里的 line 直接指向这里的下标 + 1。 */
 export const PSEUDO_CODE = {
+  dijkstra: [
+    "dist[s] = 0，其余 = ∞；pred 全部为 -1",
+    "while 未确定集合非空：",
+    "  u = 未确定集合里 dist 最小的结点（dist 相同取编号小的）",
+    "  u 移出未确定集合（确定下来）；for v in adj[u]（编号升序）：",
+    "    if dist[u] + w(u,v) < dist[v]：dist[v] = dist[u] + w；pred[v] = u",
+    "未确定集合空；dist / pred 就是最终答案"
+  ],
   bfs: [
     "queue = [s]；标记 s 已访问",
     "while queue 非空：",
@@ -114,6 +128,7 @@ export const PSEUDO_CODE = {
 
 /** 行号常量：步骤里的 line 只从这里取，不写字面量，避免和伪代码错位。 */
 const LINE = {
+  dijkstra: { init: 1, pick: 3, relax: 5, done: 6 },
   bfs: { init: 1, visit: 3, scan: 4, push: 5 },
   dfs: { visit: 1, scan: 2, recurse: 3, back: 4 }
 };
@@ -245,9 +260,283 @@ export function visitOrder(steps) {
   return (steps || []).filter((s) => s.type === "visit").map((s) => s.node);
 }
 
-/** 只取访问序列的简写：runTraversal(graph, start, "bfs" | "dfs")。 */
+/* ============================================================
+ * Dijkstra 单源最短路径（带权图）
+ * ============================================================
+ * 与 BFS/DFS 共用同一套「步骤数组 → UI 只按 index 画」的执行器形状，
+ * 所以 dijkstraSteps 返回的记录里同样带 node / visited / frontier / edge / line，
+ * 另外多三个只有它用得上的字段：settled（已确定集合）、dist、pred。
+ *
+ * 数据形状：图对象多了可选的 weights: [[u, v, w], ...]，无向（两边同权）。
+ *   - weights 缺失、或某条边没给权重 → 该边按 **1** 计。
+ *     为什么不是跳过它：跳过等于「这条边不存在」，图上明明画着却算不通，
+ *     这种数据错误会伪装成算法错误。按 1 计至少有确定行为，且无权图
+ *     退化成 BFS 语义，可以自洽。
+ *
+ * ============================================================
+ * 四条**必须写死**的约定（断言与实现都按它们来，改任一条都会让断言变红）
+ * ============================================================
+ *   约定 1：每次从「未确定集合」里选 dist 最小的结点；
+ *           **dist 相同时按结点编号升序选**，保证结果确定、可写精确断言。
+ *   约定 2：松弛条件是 `dist[u] + w < dist[v]` —— **严格小于**。
+ *           相等时不更新。原因不只是「省一次赋值」：path 的形态由 pred 决定，
+ *           相等时若也更新，前驱就会从「先到的那条」漂到「后到的这条」，
+ *           同一张图跑两遍结果看起来一样、前驱却不同，断言的稳定性就没了。
+ *   约定 3：前驱用 **-1** 表示「没有前驱」（起点与不可达结点都是 -1）。
+ *           不用 null / undefined：0 号结点是合法前驱，判真值会把它当空。
+ *   约定 4：**不可达结点不进入已确定集合。** 教科书版 Dijkstra 会把
+ *           剩余结点里的最小 dist 取出来——当它们全是 ∞ 时取到谁都没有意义，
+ *           只会让「∞ 结点也算确定过」这件事看起来像是真的算出了答案。
+ *           这里改成「候选只在 dist 有限的未确定结点里选」，全 ∞ 就结束。
+ *
+ * ============================================================
+ * 示例图（6 结点，边 0-1,0-2,1-3,2-3,3-4,4-5）从 0 出发的完整手算
+ * ============================================================
+ *   权重：0-1=4, 0-2=10, 1-3=5, 2-3=1, 3-4=3, 4-5=1（**没有 1-2 这条边**）
+ *
+ *   初始               dist = [0, ∞, ∞, ∞, ∞, ∞]   pred = [-1,-1,-1,-1,-1,-1]
+ *   确定 0（0）        松弛 0-1(4)→4、0-2(10)→10
+ *                     dist = [0, 4, 10, ∞, ∞, ∞]   pred = [-1, 0, 0, -1, -1, -1]
+ *   确定 1（4）        松弛 1-3(5)→9；1-0 不改进
+ *                     dist = [0, 4, 10, 9, ∞, ∞]   pred = [-1, 0, 0, 1, -1, -1]
+ *   确定 3（9）        松弛 3-2：9+1 = 10，**不小于** dist[2]=10 → 不更新
+ *                     松弛 3-4(3)→12
+ *                     dist = [0, 4, 10, 9, 12, ∞]  pred = [-1, 0, 0, 1, 3, -1]
+ *   确定 2（10）       2 的邻居 0/3 都已确定，无改进
+ *   确定 4（12）       松弛 4-5(1)→13
+ *                     dist = [0, 4, 10, 9, 12, 13] pred = [-1, 0, 0, 1, 3, 4]
+ *   确定 5（13）       无改进
+ *   最终               dist = [0, 4, 10, 9, 12, 13]
+ *                      pred = [-1, 0, 0, 1, 3, 4]
+ *                      0→5 的路径 = 0 → 1 → 3 → 4 → 5（权重和 4+5+3+1 = 13）
+ *
+ * 三个值得单独盯的点：
+ *   ① **dist[2] 的 10 不是「一开始就定死」的**：它确实来自 0-2 这条直连边，
+ *      但真正的候选值 9+1=10 在 3 被确定时也算到过一遍，只是没变小。
+ *      这条用例因此同时证明了「读的是当前 dist，不是初始权重」和
+ *      「相等不更新」（pred[2] 始终保持 0，不会变成 3）。
+ *   ② dist[3] 与 dist[4] 都是**中途被改小/改写出来的**：
+ *      dist[3] 从 ∞ 变成 9（1-3，而不是 0-2-3 的 10+1=11），
+ *      dist[4] 从 ∞ 变成 12（3-4）。若实现「只按初始权重走一遍」，
+ *      dist[3] 会是 11、dist[4] 会是 14 —— 这两条断言就是用来红的。
+ *   ③ 若图里**有** 1-2=2 这条边（权重表里给了，但示例图固定不加），结果是
+ *      dist = [0,4,6,7,10,11]、pred = [-1,0,1,2,3,4]、路径 0→1→2→3→4→5。
+ *      这个对照写在注释里而不是改成示例图：示例图的边是既定契约，不因算法变。
+ */
+
+/**
+ * 边权表：键 `"min-max"` → 权重。无向，所以同一对端点只存一份。
+ * 重复给同一条边时**后者覆盖前者**（数据错了也只有一个确定结果）。
+ * @returns {Map<string, number>}
+ */
+export function weightMap(graph) {
+  const m = new Map();
+  ((graph && graph.weights) || []).forEach((t) => {
+    if (!t || t.length < 3) return;
+    const u = t[0];
+    const v = t[1];
+    const w = t[2];
+    // 自环按「无向图的一条边」也没意义，直接忽略；非数字权重同样是坏数据
+    if (u === v || typeof w !== "number" || !isFinite(w)) return;
+    m.set(Math.min(u, v) + "-" + Math.max(u, v), w);
+  });
+  return m;
+}
+
+/** 单条边的权重；图里没有 weights 或这条边没给权重 → 1（约定见文件头）。 */
+export function weightOf(graph, u, v) {
+  const w = weightMap(graph).get(Math.min(u, v) + "-" + Math.max(u, v));
+  return w === undefined ? 1 : w;
+}
+
+/** 未确定集合（按编号升序），derived 自已确定集合。 */
+function unsettledOf(nodes, settledSet) {
+  return nodes.filter((n) => !settledSet.has(n));
+}
+
+/**
+ * Dijkstra 单源最短路（约定 1~4）。返回步骤数组；起点不在图里时返回空数组。
+ *
+ * 步骤类型：
+ *   init   初始化：dist[s]=0、其余 ∞、pred 全 -1
+ *   pick   从「未确定集合」里选中 u 并把它移进已确定集合
+ *   relax  松弛一条边 u-v（`updated` 标明这次到底有没有变小）
+ *   done   未确定集合已无可达结点：dist / pred 就是答案
+ *
+ * 每条记录都带：
+ *   node     当前选中的结点（init 是起点、done 是 null）
+ *   settled  已确定集合（按确定先后，不是排序后的集合）
+ *   dist     各结点当前 dist，数组下标与 nodes 升序对齐（不可达为 Infinity）
+ *   pred     各结点前驱，下标同上（-1 = 无前驱）
+ *   edge     这一步正在松弛的边 [u, v]，没有则为 null
+ *   line     当前伪代码行号（1 起，对应 PSEUDO_CODE.dijkstra）
+ *   visited  与 settled 相同的序列（为了和 BFS/DFS 的字段形状统一，UI 不用分叉）
+ *   frontier 此刻的未确定集合（同样为了形状统一；升序）
+ */
+export function dijkstraSteps(graph, start) {
+  const adj = adjacency(graph);
+  const steps = [];
+  if (start === null || start === undefined || !adj.has(start)) return steps;
+
+  const nodes = Array.from(adj.keys()).sort((a, b) => a - b);
+  const idx = new Map(nodes.map((n, i) => [n, i]));
+  const wm = weightMap(graph);
+  const weight = (u, v) => {
+    const w = wm.get(Math.min(u, v) + "-" + Math.max(u, v));
+    return w === undefined ? 1 : w;
+  };
+
+  const dist = nodes.map(() => Infinity);
+  const pred = nodes.map(() => -1);
+  /** 已确定集合（按确定先后）+ 它的 Set 版本（判成员用，避免每步 O(n) 查）。 */
+  const settled = [];
+  const settledSet = new Set();
+  const line = LINE.dijkstra;
+
+  const snap = () => ({
+    // slice 是为了让步骤记录成为快照：后面对 dist/pred 的修改绝不能回写已产出的步骤
+    dist: dist.slice(),
+    pred: pred.slice(),
+    settled: settled.slice(),
+    visited: settled.slice(),
+    frontier: unsettledOf(nodes, settledSet)
+  });
+
+  dist[idx.get(start)] = 0;
+  steps.push({
+    type: "init",
+    node: start,
+    edge: null,
+    updated: false,
+    line: line.init,
+    desc: "初始化：dist[" + start + "] = 0，其余记 ∞；前驱全部置 -1。",
+    ...snap()
+  });
+
+  while (settled.length < nodes.length) {
+    /*
+     * 约定 1：在「dist 有限的未确定结点」里取最小；相同则取编号小的。
+     * 约定 4：dist 为 ∞ 的结点不参与选取——它们没被算出距离，
+     *         不该借「∞ 也是最小值」混进已确定集合。
+     * 顺序遍历 nodes（升序）+ 严格小于比较 → 天然满足「相同取编号小的」，
+     * 不需要额外比较编号；这里把编号比较也显式写上，防止以后改成别的遍历顺序时静默漂移。
+     */
+    let best = -1;
+    for (let i = 0; i < nodes.length; i++) {
+      if (settledSet.has(nodes[i])) continue;
+      if (dist[i] === Infinity) continue;
+      if (best === -1 || dist[i] < dist[best] ||
+          (dist[i] === dist[best] && nodes[i] < nodes[best])) best = i;
+    }
+    if (best === -1) break;          // 约定 4：剩下的都不可达，结束
+
+    const u = nodes[best];
+    settledSet.add(u);
+    settled.push(u);
+    steps.push({
+      type: "pick",
+      node: u,
+      edge: null,
+      updated: false,
+      line: line.pick,
+      desc: "从未确定集合里选 dist 最小的结点 " + u + "（dist = " + dist[best] +
+        "），把它移入已确定集合。",
+      ...snap()
+    });
+
+    /* 约定 1 的另一半：邻接点按编号升序松弛（adjacency() 已经排好） */
+    adj.get(u).forEach((v) => {
+      const vi = idx.get(v);
+      const w = weight(u, v);
+      const cand = dist[best] + w;
+      const before = dist[vi];          // 先存旧值：描述文字要用到「原来是多少」
+      // 约定 2：严格小于才更新；相等保持原前驱不动
+      const better = cand < before;
+      if (better) {
+        dist[vi] = cand;
+        pred[vi] = u;
+      }
+      steps.push({
+        type: "relax",
+        node: u,
+        edge: [u, v],
+        updated: better,
+        line: line.relax,
+        desc: better
+          ? "松弛 " + u + "-" + v + "（w=" + w + "）：" + dist[best] + " + " + w + " = " + cand +
+            " < " + before + "，更新 dist[" + v + "] = " + cand + "、pred[" + v + "] = " + u + "。"
+          : "松弛 " + u + "-" + v + "（w=" + w + "）：" + dist[best] + " + " + w + " = " + cand +
+            (cand === before
+              ? "，与原 dist[" + v + "] 相等；按「相等不更新」保持 pred[" + v + "] = " + pred[vi] + "。"
+              : "，不小于当前 dist[" + v + "] = " + before + "，不更新。"),
+        ...snap()
+      });
+    });
+  }
+
+  steps.push({
+    type: "done",
+    node: null,
+    edge: null,
+    updated: false,
+    line: line.done,
+    desc: "未确定集合里已经没有可达结点，算法结束：dist / pred 就是最终结果。",
+    ...snap()
+  });
+  return steps;
+}
+
+/**
+ * 只取最终结果的简写：{ nodes, dist, pred, settled }。
+ * dist / pred 下标与 nodes 升序对齐；起点不在图里时返回空结果（不是抛错）。
+ */
+export function dijkstraResult(graph, start) {
+  const steps = dijkstraSteps(graph, start);
+  if (steps.length === 0) return { nodes: [], dist: [], pred: [], settled: [] };
+  const last = steps[steps.length - 1];
+  return {
+    nodes: Array.from(adjacency(graph).keys()).sort((a, b) => a - b),
+    dist: last.dist.slice(),
+    pred: last.pred.slice(),
+    settled: last.settled.slice()
+  };
+}
+
+/**
+ * 从 start 到 target 的最短路径（结点编号数组，含两端）。
+ *
+ * 用 **pred 反向回溯**再反转，而不是「一边跑一边记路径」：
+ * 后者每一步都要复制整条路径，而且 pred 一旦和路径各算一套，
+ * 就会出「pred 指的和显示的路径不是同一条」这种只能在某条用例上撞见的分叉。
+ *
+ * 不可达（或起点/终点不在图里）返回 **空数组**：`null` 和 `[]` 在这里
+ * 没有语义差别，少一种返回值就少一种调用点判错的可能。
+ */
+export function shortestPath(graph, start, target) {
+  const { nodes, dist, pred } = dijkstraResult(graph, start);
+  const si = nodes.indexOf(start);
+  const ti = nodes.indexOf(target);
+  if (si === -1 || ti === -1) return [];
+  if (dist[ti] === Infinity) return [];
+  const out = [target];
+  let cur = ti;
+  // 最多走 n 步：pred 若成环（数据坏了）也不会死循环
+  for (let i = 0; i < nodes.length; i++) {
+    const p = pred[cur];
+    if (p === -1) break;
+    cur = nodes.indexOf(p);
+    if (cur === -1) return [];
+    out.push(nodes[cur]);
+  }
+  out.reverse();
+  return out[0] === start ? out : [];
+}
+
+/** 只取访问序列的简写：runTraversal(graph, start, "bfs" | "dfs" | "dijkstra")。 */
 export function runTraversal(graph, start, algo) {
-  return algo === "dfs" ? dfsSteps(graph, start) : bfsSteps(graph, start);
+  if (algo === "dfs") return dfsSteps(graph, start);
+  if (algo === "dijkstra") return dijkstraSteps(graph, start);
+  return bfsSteps(graph, start);
 }
 
 /** 算法清单。key 与 core/hash.js 的 GRAPH_ALGOS 白名单一一对应（有断言锁）。 */
@@ -263,6 +552,13 @@ export const GRAPH_ALGOS = [
     name: "DFS 深度优先（递归）",
     run: dfsSteps,
     rule: "用递归：一条路走到底再回头。邻接点按编号升序尝试，所以先钻进编号最小的那个分支。"
+  },
+  {
+    key: "dijkstra",
+    name: "Dijkstra 最短路（贪心）",
+    run: dijkstraSteps,
+    rule: "带权图：每次从「未确定集合」里挑 dist 最小的结点定下来，再用它松弛邻边。" +
+      "dist 相同时选编号小的；松弛严格变小才更新前驱；不可达结点保持 ∞ 且不算确定。"
   }
 ];
 

@@ -71,6 +71,9 @@ const IDS = {
   graphCanvas: "div", graphPseudo: "div", graphSeq: "b", graphVisited: "b",
   graphFrontier: "span", graphNote: "div", graphStepInfo: "span",
   graphMatrix: "div", graphList: "div", graphReprHint: "p", graphNotes: "div",
+  /* Dijkstra 的读数区：dist / pred 数组、未确定集合、最短路径、以及两个会改名的标签 */
+  graphDistBlock: "div", graphDist: "b", graphPred: "b", graphSettled: "span",
+  graphPathHint: "p", graphSeqLabel: "span", graphVisitedLabel: "span",
   gStepPrev: "button", gStepNext: "button", gStepAuto: "button", gStepReset: "button",
   "panel-quiz": "section", "panel-pitfalls": "section", "panel-sort": "section",
   "panel-graph": "section"
@@ -1042,6 +1045,231 @@ initReference();
     frozen + " -> " + $("graphStepInfo").textContent);
   $("gStepReset").click();
   eq("回到开头后是第 0 步", gp.step, 0);
+}
+
+/* ==================== 9c. 图页签的 Dijkstra ==================== */
+{
+  /*
+   * 这一节只测「UI 有没有把 core 的结果如实画出来」，不重复测算法本身
+   * （算法在 test-core.mjs 第 26 节，字面量断言更密）。
+   * 三个观察点：
+   *   ① 切到 dijkstra 后，dist / pred 读数区出现，且**逐帧**与步骤快照一致；
+   *   ② 结点旁的 dist 徽标数量 = 结点数，值取自同一帧；
+   *   ③ 切回 bfs/dfs 时读数区收起（不是留着上一轮的 dist 让人误读）。
+   */
+  const { initGraphPanel } = await import("../app/ui/graph-panel.js");
+  const {
+    dijkstraSteps, dijkstraResult, shortestPath, PSEUDO_CODE
+  } = await import("../app/core/graph.js");
+  const { DEMO_GRAPH } = await import("../app/data/graph.js");
+
+  const synced = [];
+  /*
+   * 上一节已经建过一个面板实例，它把选项追加进了同一批 <select>。
+   * 页面里只会建一次，测试里再建一次就会「下拉框里每项出现两遍」。
+   * 所以先清空这三个 select 的子节点，再建新实例——否则下面的断言
+   * 会被上一节的残留污染（这正是「测试之间串味」的典型样子）。
+   */
+  ["graphAlgo", "graphRepr", "graphStart"].forEach((id) => { $(id).children.length = 0; });
+  const gp = initGraphPanel({ sync: (s) => synced.push(s) });
+
+  /* 下拉里必须有 dijkstra —— 没有它等于「core 做了但选不到」 */
+  eq("算法下拉里出现 dijkstra",
+    $("graphAlgo").children.map((c) => c.value), ["bfs", "dfs", "dijkstra"]);
+  ok("dijkstra 下拉项的名字里有 Dijkstra",
+    $("graphAlgo").children.find((c) => c.value === "dijkstra").textContent.indexOf("Dijkstra") !== -1,
+    $("graphAlgo").children.find((c) => c.value === "dijkstra").textContent);
+
+  /* 默认是 bfs：dist/pred 读数区必须收着 */
+  gp.setAlgo("bfs", 0);
+  ok("bfs 时 dist 读数区是 hidden", $("graphDistBlock").classList.contains("hidden"));
+
+  /* 切到 dijkstra */
+  synced.length = 0;
+  $("graphAlgo").value = "dijkstra";
+  $("graphAlgo").dispatch("change");
+  eq("切到 dijkstra 后算法生效", gp.algo, "dijkstra");
+  eq("切算法后步骤号回到第 1 步", $("graphStepInfo").textContent,
+    "第 1 / " + dijkstraSteps(DEMO_GRAPH, 0).length + " 步");
+  ok("dijkstra 时 dist 读数区显示出来", !$("graphDistBlock").classList.contains("hidden"));
+  ok("切算法后 sync 把步号重置为 0",
+    synced.length > 0 && synced[synced.length - 1].gstep === 0, JSON.stringify(synced));
+  eq("sync 的 galgo 是 dijkstra", synced[synced.length - 1].galgo, "dijkstra");
+  ok("sync 的字段名全部在 hash schema 里（dijkstra 能存进链接）",
+    stateRoundTrip(synced[synced.length - 1]).ok,
+    JSON.stringify(stateRoundTrip(synced[synced.length - 1])));
+
+  /* 伪代码：首行必须是 dijkstra 那段，当前高亮行是第 1 行（init） */
+  eq("dijkstra 的伪代码首行",
+    byClass($("graphPseudo"), "pseudo-line")[0].textContent, PSEUDO_CODE.dijkstra[0]);
+  eq("第 0 步高亮 init 行（第 1 行）",
+    byClass($("graphPseudo"), "pseudo-line").find((e) => e.classList.contains("cur"))
+      .getAttribute("data-line"), "1");
+
+  /* 第 0 步的读数：dist[0]=0，其余 ∞；pred 全 -1 */
+  eq("第 0 步的 dist 读数是 [0, ∞, ∞, ∞, ∞, ∞]", $("graphDist").textContent,
+    "[0, ∞, ∞, ∞, ∞, ∞]");
+  eq("第 0 步的 pred 读数是 [-1, -1, -1, -1, -1, -1]", $("graphPred").textContent,
+    "[-1, -1, -1, -1, -1, -1]");
+
+  /* 结点旁的 dist 徽标：数量 == 结点数，且值来自同一帧 */
+  const badges = byClass($("graphCanvas"), "gdist");
+  eq("每个结点旁都有一个 dist 徽标", badges.length, DEMO_GRAPH.nodes.length);
+  eq("徽标按结点编号挂着（data-dist-node）",
+    badges.map((b) => b.getAttribute("data-dist-node")), ["0", "1", "2", "3", "4", "5"]);
+  eq("第 0 步徽标上的值", badges.map((b) => b.textContent), ["0", "∞", "∞", "∞", "∞", "∞"]);
+  ok("∞ 的徽标带 inf 类（方便淡色显示）",
+    badges.filter((b) => b.textContent === "∞").every((b) => b.classList.contains("inf")));
+  eq("结点本身的 textContent 仍是编号（徽标是兄弟节点，不污染编号）",
+    byClass($("graphCanvas"), "gnode").map((n) => n.textContent), ["0", "1", "2", "3", "4", "5"]);
+
+  /* 边权标签：每条边一个，取自 data 的 weights */
+  const wtexts = $("graphCanvas").all()
+    .filter((e) => e.tagName === "TEXT" && e.getAttribute("data-weight"));
+  eq("每条边都画了权重标签", wtexts.length, DEMO_GRAPH.edges.length);
+  eq("权重标签按边键挂着", wtexts.map((t) => t.getAttribute("data-weight")),
+    ["0-1", "0-2", "1-3", "2-3", "3-4", "4-5"]);
+  eq("权重标签上的数字（与 data/weights 一致）", wtexts.map((t) => t.textContent),
+    ["4", "10", "5", "1", "3", "1"]);
+
+  /* ---- 单步到底：逐帧与 core 的步骤快照对账 ---- */
+  const wantSteps = dijkstraSteps(DEMO_GRAPH, 0);
+  const readArr = (t) => t.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim())
+    .map((s) => (s === "∞" ? Infinity : Number(s)));
+  const stepToEnd = () => {
+    for (let i = 0; i < 200; i++) {
+      const m = String($("graphStepInfo").textContent).match(/第 (\d+) \/ (\d+) 步/);
+      if (m && Number(m[1]) >= Number(m[2])) break;
+      $("gStepNext").click();
+    }
+  };
+  stepToEnd();
+  eq("走完后是最后一帧", gp.step, wantSteps.length - 1);
+  eq("走完后页面显示的 dist 与 core 完全一致",
+    readArr($("graphDist").textContent), [0, 4, 10, 9, 12, 13]);
+  eq("走完后页面显示的 pred 与 core 完全一致",
+    readArr($("graphPred").textContent), [-1, 0, 0, 1, 3, 4]);
+  eq("走完后页面的 dist 与 dijkstraResult 一致",
+    readArr($("graphDist").textContent), dijkstraResult(DEMO_GRAPH, 0).dist);
+  eq("走完后已确定集合是全部 6 个结点", $("graphVisited").textContent, "{0, 1, 2, 3, 4, 5}");
+  eq("走完后确定顺序 = [0,1,3,2,4,5]",
+    $("graphSeq").textContent.split("→").map((s) => s.trim()).filter(Boolean).map(Number),
+    [0, 1, 3, 2, 4, 5]);
+  eq("走完后高亮行是 done（第 6 行）",
+    byClass($("graphPseudo"), "pseudo-line").find((e) => e.classList.contains("cur"))
+      .getAttribute("data-line"), "6");
+  ok("走完后给出最短路径 0 → 1 → 3 → 4 → 5",
+    $("graphPathHint").textContent.indexOf("0 → 1 → 3 → 4 → 5") !== -1,
+    $("graphPathHint").textContent);
+  ok("路径文字与 core 的 shortestPath 指向同一条",
+    $("graphPathHint").textContent.indexOf(shortestPath(DEMO_GRAPH, 0, 5).join(" → ")) !== -1);
+  eq("走完后 dist 徽标的值与 dist 读数一致",
+    byClass($("graphCanvas"), "gdist").map((b) => b.textContent),
+    ["0", "4", "10", "9", "12", "13"]);
+  ok("已确定的结点徽标带 settled 类",
+    byClass($("graphCanvas"), "gdist").every((b) => b.classList.contains("settled")));
+
+  /* ---- 逐帧核对：不能只有「最终帧对」 ---- */
+  /*
+   * 从第一帧一路单步，每一帧都拿页面上的 dist 与 core 同一下标的步骤比。
+   * 只比最后一帧的话，「中间每一帧都画错、最后一帧碰巧对」这种 UI 缓存 bug 抓不到。
+   */
+  gp.setAlgo("dijkstra", 0);
+  let mismatch = null;
+  for (let i = 0; i < wantSteps.length; i++) {
+    gp.setAlgo("dijkstra", i);
+    const got = readArr($("graphDist").textContent);
+    const want = wantSteps[i].dist;
+    if (JSON.stringify(got) !== JSON.stringify(want)) { mismatch = { i, got, want }; break; }
+  }
+  ok("逐帧核对：每一帧的 dist 都与 core 的同一帧一致", mismatch === null,
+    mismatch ? JSON.stringify(mismatch) : "");
+
+  /* ---- 中间某帧确实在松弛（不是只显示初始权重） ---- */
+  /*
+   * 找到 1-3 那条松弛步，把页面拨到那一帧，断言：
+   *   dist[3] 已经变成 9（不是 ∞，也不是 11），且高亮边就是 1-3。
+   * 这是「页面在演过程、不是演结论」的直接证据。
+   */
+  const idx13 = wantSteps.findIndex((s) =>
+    s.type === "relax" && s.edge && s.edge[0] === 1 && s.edge[1] === 3);
+  ok("core 的步骤里能找到 1-3 这条松弛", idx13 !== -1);
+  if (idx13 !== -1) {
+    gp.setAlgo("dijkstra", idx13);
+    eq("松弛 1-3 那一帧的 dist[3] 已经是 9",
+      readArr($("graphDist").textContent)[3], 9);
+    const hiLine = $("graphCanvas").all().find((e) =>
+      e.tagName === "LINE" && e.getAttribute("data-edge") === "1-3");
+    eq("那一帧高亮边是 1-3", hiLine && hiLine.getAttribute("stroke"), "#e0af68");
+    const hiW = $("graphCanvas").all().find((e) =>
+      e.tagName === "TEXT" && e.getAttribute("data-weight") === "1-3");
+    ok("那一帧对应的权重标签被标成 cur", hiW && hiW.classList.contains("cur"),
+      hiW && hiW.className);
+  }
+
+  /* ---- 切回 bfs/dfs：读数区收起，dist 徽标消失 ---- */
+  gp.setAlgo("bfs", 0);
+  ok("切回 bfs 后 dist 读数区收起", $("graphDistBlock").classList.contains("hidden"));
+  eq("切回 bfs 后 dist 读数被清空（不留上一轮的数）", $("graphDist").textContent, "");
+  eq("切回 bfs 后 dist 徽标全部消失", byClass($("graphCanvas"), "gdist").length, 0);
+  eq("切回 bfs 后边权标签也消失（BFS 不看权）",
+    $("graphCanvas").all().filter((e) => e.tagName === "TEXT").length, 0);
+  eq("切回 bfs 后标签改回「访问顺序」", $("graphSeqLabel").textContent, "访问顺序");
+  gp.setAlgo("dijkstra", 0);
+  eq("切到 dijkstra 后标签变成「确定顺序」", $("graphSeqLabel").textContent, "确定顺序");
+  eq("切到 dijkstra 后标签变成「已确定集合」", $("graphVisitedLabel").textContent, "已确定集合");
+
+  /* ---- 深链：galgo=dijkstra 能复原，并落到正确的帧 ---- */
+  gp.applyState({ start: 0, algo: "dijkstra", repr: "matrix", step: 5 });
+  eq("applyState 复原 dijkstra", gp.algo, "dijkstra");
+  eq("applyState 复原步号 5", gp.step, 5);
+  eq("applyState 后 dist 读数是第 5 帧的值",
+    readArr($("graphDist").textContent), wantSteps[5].dist);
+  eq("applyState 后下拉也是 dijkstra", $("graphAlgo").value, "dijkstra");
+  ok("深链的 state 能往返（dijkstra 不会被白名单丢掉）",
+    stateRoundTrip({ panel: "graph", gstart: 0, galgo: "dijkstra", grep: "matrix", gstep: 5 }).ok);
+
+  /* ---- 不可达：从孤立点用例出发时 dist 保持 ∞ 且不进已确定集合 ---- */
+  /*
+   * 页面固定演示 6 结点图，但 dijkstra 的不可达语义必须在 core 侧被锁住
+   * （test-core 第 26 节）。这里用面板的公开读数 API 再确认一次
+   * 「UI 不会把 Infinity 画成 0 或空字符串」——这是渲染层最容易出错的一处。
+   */
+  const isoSteps = dijkstraSteps(
+    { nodes: [0, 1, 2], edges: [[0, 1]] }, 0);
+  const isoLast = isoSteps[isoSteps.length - 1];
+  eq("不可达用例的最后一步 dist[2] 是 Infinity", isoLast.dist[2], Infinity);
+  ok("不可达的 2 号不在已确定集合里",
+    isoLast.settled.indexOf(2) === -1, JSON.stringify(isoLast.settled));
+
+  /* 面板读数用的是同一套格式化：∞ 而不是 Infinity 字样 */
+  gp.applyState({ start: 0, algo: "dijkstra", repr: "matrix", step: 0 });
+  ok("页面把 Infinity 画成 ∞（不是 Infinity / undefined / 空）",
+    $("graphDist").textContent.indexOf("∞") !== -1 &&
+    $("graphDist").textContent.indexOf("Infinity") === -1,
+    $("graphDist").textContent);
+
+  /* ---- 暂停键对 dijkstra 同样生效（共用执行器，不是第二套播放器） ---- */
+  gp.setAlgo("dijkstra", 0);
+  eq("dijkstra 下暂停键初始是「自动播放」", $("gStepAuto").textContent, "自动播放");
+  $("gStepAuto").click();
+  eq("dijkstra 下点开始后变成「暂停」", $("gStepAuto").textContent, "暂停");
+  $("gStepAuto").click();
+  eq("dijkstra 下再点一次就暂停", $("gStepAuto").textContent, "自动播放");
+  const frozenDk = $("graphStepInfo").textContent;
+  $("gStepNext").click();
+  ok("dijkstra 暂停后单步仍能前进", $("graphStepInfo").textContent !== frozenDk,
+    frozenDk + " -> " + $("graphStepInfo").textContent);
+
+  /* ---- 矩阵/邻接表切换在 dijkstra 下仍然工作（没有破坏已有功能） ---- */
+  gp.setAlgo("dijkstra", 3);
+  gp.setRepr("list");
+  eq("dijkstra 下切到邻接表仍是 6 个桶", byClass($("graphList"), "adj-bucket").length, 6);
+  eq("dijkstra 下切表示法不丢步骤号", gp.step, 3);
+  gp.setRepr("matrix");
+  eq("dijkstra 下切回矩阵能渲染出表格", $("graphMatrix").children.length, 1);
+  eq("dijkstra 下矩阵仍是 6 行", $("graphMatrix").children[0]
+    .children.find((c) => c.tagName === "TBODY").children.length, 6);
 }
 
 /* ==================== 10. 改错练习面板 ==================== */

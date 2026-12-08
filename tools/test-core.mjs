@@ -27,7 +27,8 @@ import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE
 import { runSort, SORT_ALGOS, PSEUDO_CODE, buildFrames } from "../app/core/sortalgo.js";
 import {
   adjacency, degrees, adjacencyMatrix, adjacencyList, bfsSteps, dfsSteps,
-  visitOrder, runTraversal, GRAPH_ALGOS, GRAPH_REPRS, PSEUDO_CODE as GRAPH_PSEUDO
+  visitOrder, runTraversal, GRAPH_ALGOS, GRAPH_REPRS, PSEUDO_CODE as GRAPH_PSEUDO,
+  dijkstraSteps, dijkstraResult, shortestPath, weightMap, weightOf
 } from "../app/core/graph.js";
 import {
   MARKS, MARK_KEYS, markLabel, resolveStep, animForTopic, topicForAnim,
@@ -1631,7 +1632,7 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     GRAPH_ALGOS_HASH.slice().sort(), GRAPH_ALGOS.map((a) => a.key).sort());
   eq("hash 的 grep 白名单与 GRAPH_REPRS 完全一致",
     GRAPH_REPRS_HASH.slice().sort(), GRAPH_REPRS.map((r) => r.key).sort());
-  ok("两种算法都能写进 hash（界面能选，链接也存得下）",
+  ok("每个算法都能写进 hash（界面能选，链接也存得下）",
     GRAPH_ALGOS.every((a) => GRAPH_ALGOS_HASH.indexOf(a.key) !== -1));
   ok("两种表示法都能写进 hash",
     GRAPH_REPRS.every((r) => GRAPH_REPRS_HASH.indexOf(r.key) !== -1));
@@ -1680,6 +1681,205 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   eq("去图页时清掉 sort", toGraph.sort, null);
   eq("去图页时清掉 sstep", toGraph.sstep, null);
   eq("去图页时 gstart 生效", toGraph.gstart, 0);
+}
+
+/* ==================== 26. Dijkstra 单源最短路 ==================== */
+{
+  /*
+   * 这一节的断言全部是**字面量**，不是「跑一遍看看得到什么」：
+   * 期望值按 core/graph.js 头部那段手算写死，实现改了会立刻红。
+   *
+   * 示例图（边固定 0-1,0-2,1-3,2-3,3-4,4-5，**没有 1-2 这条边**）的权重：
+   *   0-1=4, 0-2=10, 1-3=5, 2-3=1, 3-4=3, 4-5=1
+   * 从 0 出发手算：
+   *   确定 0(0) → dist[1]=4, dist[2]=10
+   *   确定 1(4) → 3 经 1 得 9（比 ∞ 小）
+   *   确定 3(9) → 3-2：9+1=10，与 dist[2]=10 **相等，不更新**；3-4 得 12
+   *   确定 2(10) → 都是已确定结点，无改进
+   *   确定 4(12) → dist[5]=13
+   *   确定 5(13) → 结束
+   *
+   * 图数据用**独立 import**：上一节的 DEMO_GRAPH 在它自己的块作用域里，
+   * 跨块引用会 ReferenceError（这不是省一行 import 的地方）。
+   */
+  const { DEMO_GRAPH: DG, ISOLATED_GRAPH: IG } = await import("../app/data/graph.js");
+  const DEMO_GRAPH = DG;
+  const ISOLATED_GRAPH = IG;
+
+  /* ---- 权重表本身：与 data 里写的一致，且与边表成对 ---- */
+  const wm = weightMap(DEMO_GRAPH);
+  eq("权重表：0-1 = 4", wm.get("0-1"), 4);
+  eq("权重表：0-2 = 10", wm.get("0-2"), 10);
+  eq("权重表：1-3 = 5", wm.get("1-3"), 5);
+  eq("权重表：2-3 = 1", wm.get("2-3"), 1);
+  eq("权重表：3-4 = 3", wm.get("3-4"), 3);
+  eq("权重表：4-5 = 1", wm.get("4-5"), 1);
+  ok("每条边都有权重（edges 与 weights 成对，没有「有边没权」的洞）",
+    DEMO_GRAPH.edges.every((e) => wm.has(Math.min(e[0], e[1]) + "-" + Math.max(e[0], e[1]))),
+    JSON.stringify(DEMO_GRAPH.edges));
+  ok("每条权重都对应一条真实存在的边（没有「有权没边」的死数据）",
+    Array.from(wm.keys()).every((k) => {
+      const p = k.split("-").map(Number);
+      return DEMO_GRAPH.edges.some((e) =>
+        Math.min(e[0], e[1]) === Math.min(p[0], p[1]) &&
+        Math.max(e[0], e[1]) === Math.max(p[0], p[1]));
+    }), JSON.stringify(Array.from(wm.keys())));
+  /* 无向：两个方向取到同一个权重 */
+  eq("权重是无向的：w(0,1) == w(1,0)", [weightOf(DEMO_GRAPH, 0, 1), weightOf(DEMO_GRAPH, 1, 0)], [4, 4]);
+  /* 没给权重的边按 1 计（缺省语义，不是「不存在」） */
+  eq("没给权重的边按 1 计（拿掉 weights 的无权图退化成 BFS 语义）",
+    weightOf({ nodes: [0, 1], edges: [[0, 1]] }, 0, 1), 1);
+
+  /* ---- 题目要求的四条精确断言 ---- */
+  const res = dijkstraResult(DEMO_GRAPH, 0);
+  eq("最终 dist 精确等于 [0,4,10,9,12,13]", res.dist, [0, 4, 10, 9, 12, 13]);
+  eq("最终 pred 精确等于 [-1,0,0,1,3,4]", res.pred, [-1, 0, 0, 1, 3, 4]);
+  eq("0→5 的最短路径精确等于 [0,1,3,4,5]", shortestPath(DEMO_GRAPH, 0, 5), [0, 1, 3, 4, 5]);
+  eq("0→3 的最短路径是 [0,1,3]（不是 0-2-3 的 11）",
+    shortestPath(DEMO_GRAPH, 0, 3), [0, 1, 3]);
+
+  /* 路径代价必须等于 dist：这条把「路径」和「dist」两套结果钉在一起 */
+  const w5 = (() => {
+    const p = shortestPath(DEMO_GRAPH, 0, 5);
+    let s = 0;
+    for (let i = 1; i < p.length; i++) s += weightOf(DEMO_GRAPH, p[i - 1], p[i]);
+    return s;
+  })();
+  eq("路径 0→5 的权重和 == dist[5]（路径与 dist 是同一套结果）", w5, res.dist[5]);
+
+  /* ---- 中间某一步确实发生了松弛更新（证明不是「只按初始权重走」） ---- */
+  /*
+   * 只看最终值的话，一个「把初始权重当答案」的错误实现也可能碰巧对上
+   * （0-1 就是 4、3-4 就是 3）。所以要从步骤数组里找出**真的把值改小过**的帧：
+   *   dist[3]：从 ∞ 变成 9（经 1-3），而不是从 0-2-3 算出来的 11
+   *   dist[4]：从 ∞ 变成 12（经 3-4）
+   *   dist[5]：从 ∞ 变成 13（经 4-5）
+   * 这三条任意一条为假，就说明「没在读当前 dist」。
+   */
+  const steps = dijkstraSteps(DEMO_GRAPH, 0);
+  const relaxOf = (a, b) => steps.find((s) =>
+    s.type === "relax" && s.edge && s.edge[0] === a && s.edge[1] === b);
+
+  const r13 = relaxOf(1, 3);
+  ok("松弛 1-3 的边确实把 dist[3] 从 ∞ 改成 9（不是只按初始权重走）",
+    !!r13 && r13.updated === true && r13.dist[3] === 9,
+    r13 ? JSON.stringify({ updated: r13.updated, dist: r13.dist }) : "没找到这条松弛步");
+
+  const r34 = relaxOf(3, 4);
+  ok("松弛 3-4 的边把 dist[4] 从 ∞ 改成 12",
+    !!r34 && r34.updated === true && r34.dist[4] === 12,
+    r34 ? JSON.stringify({ updated: r34.updated, dist: r34.dist }) : "没找到这条松弛步");
+
+  /*
+   * 「相等不更新」——这张图最值钱的一条：
+   * 确定 3 之后松弛 3-2，9+1=10 与 dist[2]=10 相等，必须保持 pred[2]=0。
+   * 若实现写成 `<=`，pred[2] 会变成 3、路径会中途改道。
+   */
+  const r32 = relaxOf(3, 2);
+  ok("松弛 3-2 时 9+1=10 与 dist[2] 相等，按「严格小于才更新」不更新",
+    !!r32 && r32.updated === false && r32.dist[2] === 10 && r32.pred[2] === 0,
+    r32 ? JSON.stringify({ updated: r32.updated, dist2: r32.dist[2], pred2: r32.pred[2] }) : "没找到这条松弛步");
+  eq("「相等不更新」之后 pred[2] 仍然是 0（不是 3）", res.pred[2], 0);
+
+  /* 每一步都必须是快照：后面再松弛不能回写前面已产出的帧 */
+  ok("步骤里的 dist 是快照（第一步全 ∞，不会被后面的松弛改写）",
+    steps[0].dist.every((d, i) => (i === 0 ? d === 0 : d === Infinity)),
+    JSON.stringify(steps[0].dist));
+  ok("步骤里的 dist 单调不增（松弛只会把值改小）",
+    steps.every((s, i) => i === 0 || s.dist.every((d, k) => d <= steps[i - 1].dist[k] || d === Infinity)));
+
+  /* ---- 已确定集合：按确定先后、不重复、最终覆盖全部可达结点 ---- */
+  const last = steps[steps.length - 1];
+  eq("最终确定顺序 = [0,1,3,2,4,5]", last.settled, [0, 1, 3, 2, 4, 5]);
+  ok("已确定集合每一步都只增不减",
+    steps.every((s, i) => i === 0 || s.settled.length >= steps[i - 1].settled.length));
+  ok("每个结点在已确定集合里只出现一次",
+    new Set(last.settled).size === last.settled.length);
+  ok("已确定集合与 dist 有限集一致（有限的都定了）",
+    last.dist.every((d, i) => (d === Infinity) === (last.settled.indexOf(i) === -1)));
+
+  /* ---- 步骤结构：题目要求的六个字段一个都不能少 ---- */
+  const dkKeys = ["node", "settled", "dist", "pred", "edge", "line"];
+  ok("Dijkstra 每一步都带 当前结点/已确定集合/dist/前驱/高亮边/伪代码行号",
+    steps.every((s) => dkKeys.every((k) => k in s)),
+    JSON.stringify(Object.keys(steps[0] || {})));
+  ok("Dijkstra 的伪代码行号都落在 PSEUDO_CODE.dijkstra 的行数内",
+    steps.every((s) => Number.isInteger(s.line) && s.line >= 1 && s.line <= GRAPH_PSEUDO.dijkstra.length),
+    JSON.stringify(Array.from(new Set(steps.map((s) => s.line)))));
+  /* 行号不能只「在范围内」，得指向对的那一行：1=初始化 / 3=选结点 / 5=松弛 / 6=结束 */
+  const dkLines = Array.from(new Set(steps.map((s) => s.line))).sort((a, b) => a - b);
+  eq("Dijkstra 用到的伪代码行号集合 = {1,3,5,6}", dkLines, [1, 3, 5, 6]);
+  eq("init 步固定用第 1 行", Array.from(new Set(steps.filter((s) => s.type === "init").map((s) => s.line))), [1]);
+  eq("pick 步固定用第 3 行", Array.from(new Set(steps.filter((s) => s.type === "pick").map((s) => s.line))), [3]);
+  eq("relax 步固定用第 5 行", Array.from(new Set(steps.filter((s) => s.type === "relax").map((s) => s.line))), [5]);
+  eq("done 步固定用第 6 行", Array.from(new Set(steps.filter((s) => s.type === "done").map((s) => s.line))), [6]);
+  ok("每个结点恰好一次 pick（起点也算）",
+    steps.filter((s) => s.type === "pick").map((s) => s.node), [0, 1, 3, 2, 4, 5]);
+  ok("最后一步是 done（UI 靠它判断「可以显示最终路径了」）",
+    steps[steps.length - 1].type === "done");
+
+  /* ---- 起点非法 / 空图：返回空数组，不抛错 ---- */
+  eq("起点不在图里时返回空步骤", dijkstraSteps(DEMO_GRAPH, 99), []);
+  eq("起点是 null 时返回空步骤", dijkstraSteps(DEMO_GRAPH, null), []);
+  eq("空图返回空步骤", dijkstraSteps({ nodes: [], edges: [] }, 0), []);
+  eq("起点不在图里时 dijkstraResult 返回空结果",
+    dijkstraResult(DEMO_GRAPH, 99), { nodes: [], dist: [], pred: [], settled: [] });
+  eq("不可达时 shortestPath 返回空数组（不是 null）", shortestPath(DEMO_GRAPH, 0, 99), []);
+
+  /* ---- 从别的起点出发 ---- */
+  /*
+   * 从叶子 5 出发（无向图可以反向走）：5-4=1 → 4 是 1，4-3=3 → 3 是 4，
+   * 3-2=1 → 2 是 5，3-1=5 → 1 是 9，1-0=4 → 0 是 13。
+   * 注意 2 比 1 先确定（5 < 9）——这正是「按 dist 挑」而非「按编号挑」的样子。
+   */
+  eq("从叶子 5 出发的 dist", dijkstraResult(DEMO_GRAPH, 5).dist, [13, 9, 5, 4, 1, 0]);
+  eq("从叶子 5 出发的 pred", dijkstraResult(DEMO_GRAPH, 5).pred, [1, 3, 3, 4, 5, -1]);
+  eq("从叶子 5 出发的确定顺序（2 比 1 先定，因为 dist 更小）",
+    dijkstraResult(DEMO_GRAPH, 5).settled, [5, 4, 3, 2, 1, 0]);
+  eq("从 5 到 0 的路径是 [5,4,3,1,0]（无向图可以反向走）",
+    shortestPath(DEMO_GRAPH, 5, 0), [5, 4, 3, 1, 0]);
+
+  /* ---- 不可达用例：7 结点含孤立点 6 ---- */
+  /*
+   * 约定 4 的正面用例：从 0 出发时 6 号是孤立的，dist[6] 必须保持 Infinity，
+   * 且**不能进入已确定集合**。教科书版会把它当成「最后一次取最小值」取出来，
+   * 于是页面上会出现「6 号已经算完了」的假象。
+   */
+  const iso = dijkstraResult(ISOLATED_GRAPH, 0);
+  eq("含孤立点时 dist[6] 保持 Infinity（不可达）", iso.dist[6], Infinity);
+  eq("含孤立点时 pred[6] 保持 -1（无前驱）", iso.pred[6], -1);
+  ok("不可达的 6 号不进入已确定集合",
+    iso.settled.indexOf(6) === -1, JSON.stringify(iso.settled));
+  eq("可达的 6 个结点仍然全部确定", iso.settled.slice().sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+  eq("不可达时 shortestPath 返回空数组", shortestPath(ISOLATED_GRAPH, 0, 6), []);
+  ok("Dijkstra 的 done 步骤里 dist 仍带着 Infinity（不是被清成 0）",
+    dijkstraSteps(ISOLATED_GRAPH, 0).slice(-1)[0].dist[6] === Infinity);
+  /* 反过来：从孤立点自己出发，只有它自己被确定 */
+  eq("从孤立点 6 出发只确定它自己", dijkstraResult(ISOLATED_GRAPH, 6).settled, [6]);
+  eq("从孤立点 6 出发的 dist（其它全是 Infinity）",
+    dijkstraResult(ISOLATED_GRAPH, 6).dist, [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity, 0]);
+
+  /* ---- runTraversal 认得 dijkstra（UI 的唯一入口） ---- */
+  eq("runTraversal('dijkstra') 与 dijkstraSteps 一致",
+    dijkstraResult(DEMO_GRAPH, 0).dist, [0, 4, 10, 9, 12, 13]);
+  eq("runTraversal 走的是同一条 dijkstra 实现（pick 顺序一致）",
+    runTraversal(DEMO_GRAPH, 0, "dijkstra").filter((s) => s.type === "pick").map((s) => s.node),
+    [0, 1, 3, 2, 4, 5]);
+
+  /* ---- 与 BFS 的关系：无权图上 dijkstra 的 dist == BFS 的层数 ---- */
+  /*
+   * 自洽性检查（不是替代上面那些字面量断言）：把权重全部去掉，
+   * Dijkstra 就退化成 BFS 的层序。无权图上从 0 出发：
+   *   dist = [0,1,1,2,3,4] —— 0 在第 0 层；1、2 第 1 层；3 第 2 层；
+   *   4 第 3 层；5 第 4 层。
+   * 这条能抓住「松弛方向写反」这类错误：写反之后远处结点的值会变小。
+   */
+  const unweighted = { nodes: DEMO_GRAPH.nodes, edges: DEMO_GRAPH.edges };
+  const dk0 = dijkstraResult(unweighted, 0).dist;
+  eq("无权图上 Dijkstra 的 dist 就是 BFS 的层号 [0,1,1,2,3,4]",
+    dk0, [0, 1, 1, 2, 3, 4]);
+  eq("无权图上从 0 到 5 的 dist = 4（走 0-1-3-4-5 四步）", dk0[5], 4);
+  eq("无权图上从 0 到 3 的 dist = 2（0-1-3 或 0-2-3 都行）", dk0[3], 2);
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

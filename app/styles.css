@@ -827,6 +827,43 @@
   .gnode.cur { border-color: #e0af68; background: #2b2416; color: #ffd89b; }
   /* 孤立点用虚线，和「有边但还没访问」区分开 */
   .gnode.isolated { border-style: dashed; border-color: #5a6478; }
+  /* Dijkstra：已确定（settled）与「访问过」分开标 —— 语义不同，别共用一套配色 */
+  .gnode.settled { border-color: var(--ok); background: #12291b; color: #b7f5c3; }
+
+  /*
+   * 边权与结点 dist 徽标。
+   * 徽标绝对定位在结点右上角，pointer-events: none 让它不挡点击；
+   * z-index 抬到结点之上，否则会被后画的结点圆盘盖住半个。
+   */
+  .gedge-w {
+    fill: #8b93a7;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    /* 描一圈背景色，压在连线上时不至于糊成一片 */
+    paint-order: stroke;
+    stroke: var(--panel);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+  .gedge-w.cur { fill: #ffd89b; stroke: #2b2416; }
+  .gdist {
+    position: absolute;
+    z-index: 2;
+    min-width: 18px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #141a26;
+    color: #dbe2f0;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .gdist.inf { color: #6b7387; border-color: #333c4e; }
+  .gdist.settled { color: #b7f5c3; border-color: var(--ok); background: #12291b; }
 
   /* 邻接矩阵：当前访问结点的行/列表头高亮，已访问的列淡色 */
   .adj-matrix { font-variant-numeric: tabular-nums; }

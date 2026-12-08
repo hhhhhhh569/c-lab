@@ -53,13 +53,14 @@ export const SORT_KEYS = ["bubble", "selection", "insertion", "quick", "merge", 
 export const GRAPH_REPRS = ["matrix", "list"];
 
 /**
- * 图页签支持写进 hash 的两种**遍历算法**（BFS / DFS）。
+ * 图页签支持写进 hash 的三种**算法**（BFS / DFS / Dijkstra）。
  *
  * 与 core/graph.js 的 GRAPH_ALGOS 一一对应，由断言锁死。
  * 同样只是白名单：**不要**拿它表达「本轮只做遍历、不做最短路」——
  * 那属于功能边界，写在这里会变成「深链点了就被静默丢弃」的假成功。
+ * 白名单必须随算法清单同步扩：少一个 key，那个算法的深链就会被静默降级成 BFS。
  */
-export const GRAPH_ALGOS = ["bfs", "dfs"];
+export const GRAPH_ALGOS = ["bfs", "dfs", "dijkstra"];
 
 /**
  * 状态的全部合法键。

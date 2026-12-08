@@ -535,13 +535,14 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   <!-- ============ 面板 12：图遍历 ============ -->
   <section id="panel-graph" class="hidden">
     <div class="card">
-      <h2>图的遍历：BFS 用队列，DFS 用递归</h2>
+      <h2>图的遍历与最短路：BFS 用队列，DFS 用递归，Dijkstra 用贪心</h2>
       <p class="hint">
         左边那张图的坐标是<b>写死</b>的，不会跳来跳去——因为这一页要看的是<b>访问顺序</b>，
         不是布局。邻接点一律<b>按编号升序</b>访问，所以同一张图从同一个点出发，
         访问序列是唯一的一条，能直接和手算答案对。
         BFS 把一层的结点都放进队列再逐个出队；DFS 一发现没走过的邻居就立刻递归进去，
-        走到底再一层层返回。
+        走到底再一层层返回。Dijkstra 换了个问题：边上有权重，每次挑当前 dist 最小的
+        结点定下来再去松弛它的邻边，结点旁显示的就是此刻的 dist。
       </p>
 
       <div class="demo-row">
@@ -574,10 +575,27 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
       <div class="explain show" id="graphNote" style="margin-top:0"></div>
 
       <div class="score-bar">
-        <span>访问顺序 <b id="graphSeq"></b></span>
-        <span>已访问集合 <b id="graphVisited"></b></span>
+        <span><span id="graphSeqLabel">访问顺序</span> <b id="graphSeq"></b></span>
+        <span><span id="graphVisitedLabel">已访问集合</span> <b id="graphVisited"></b></span>
         <span class="lbl2" id="graphFrontier"></span>
       </div>
+
+      <!--
+        Dijkstra 专属读数：dist / pred 两张数组 + 当前最短路径。
+        只在算法是 dijkstra 时显示——BFS/DFS 不带权，摆一排 dist 只会误导。
+        注意这是**新增**读数区，不是把 BFS/DFS 的「访问顺序」替换掉：
+        上面那条 score-bar 三个字段对三种算法都还在。
+
+        用 class="hidden" 而不是 hidden 属性：`.score-bar` 自己有 display:flex，
+        作者样式的 display 会盖过 UA 的 `[hidden]{display:none}`，结果「设了 hidden
+        却还占版面」——这是本仓其它地方统一走 `.hidden` 类（带 !important）的原因。
+      -->
+      <div class="score-bar graph-dist hidden" id="graphDistBlock">
+        <span>dist <b id="graphDist"></b></span>
+        <span>pred <b id="graphPred"></b></span>
+        <span class="lbl2" id="graphSettled"></span>
+      </div>
+      <p class="hint hidden" id="graphPathHint"></p>
 
       <h2 style="margin-top:22px">邻接矩阵 / 邻接表</h2>
       <p class="hint" id="graphReprHint"></p>

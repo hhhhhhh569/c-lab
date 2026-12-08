@@ -933,6 +933,182 @@ try {
     eq("树页仍画出 7 个结点", await page.locator(".tnode").count(), 7);
   }
 
+  /* ---------- 21. 图页签 Dijkstra：单步到底、读数与 core 对账、hash 复原 ---------- */
+  /*
+   * 与上面那段 BFS/DFS 同样的口径：**不信内部变量，只读页面上显示的东西**。
+   *   ① 页面上 #graphDist / #graphPred 的文本 → 解析成数组；
+   *   ② 期望值来自 Node 侧跑 core 的 dijkstraSteps（同一份代码、同一张图）；
+   *   ③ 两边按 JSON 比较。
+   * 另外还核对「dist 数组的字面量」本身，防止 core 与页面一起错。
+   */
+  {
+    const { DEMO_GRAPH } = await import("../app/data/graph.js");
+    const { dijkstraSteps, dijkstraResult, shortestPath, PSEUDO_CODE } =
+      await import("../app/core/graph.js");
+
+    const WANT = dijkstraSteps(DEMO_GRAPH, 0);
+    const RES = dijkstraResult(DEMO_GRAPH, 0);
+
+    /* 期望值自身先钉死：数据或算法被改了，这条会先红，不会把错误当基准 */
+    eq("core 的 Dijkstra dist 字面量（基准自身）", RES.dist, [0, 4, 10, 9, 12, 13]);
+    eq("core 的 Dijkstra pred 字面量（基准自身）", RES.pred, [-1, 0, 0, 1, 3, 4]);
+    eq("core 的 0→5 路径字面量（基准自身）", shortestPath(DEMO_GRAPH, 0, 5), [0, 1, 3, 4, 5]);
+
+    await page.goto(PAGE + "#panel=graph");
+    await page.waitForTimeout(250);
+
+    /* ---- 进图页签 → 选 Dijkstra ---- */
+    eq("算法下拉里有 dijkstra 这一项",
+      await page.locator('#graphAlgo option[value="dijkstra"]').count(), 1);
+    await page.locator("#graphAlgo").selectOption("dijkstra");
+    await page.waitForTimeout(200);
+    eq("选 Dijkstra 后下拉值生效", await page.locator("#graphAlgo").inputValue(), "dijkstra");
+    eq("选 Dijkstra 后回到第 1 步",
+      (await page.locator("#graphStepInfo").textContent()).startsWith("第 1 /"), true);
+    eq("选 Dijkstra 后 dist 读数区可见",
+      await page.locator("#graphDistBlock").isVisible(), true);
+    eq("伪代码换成了 Dijkstra 那段（首行是初始化）",
+      (await page.locator("#graphPseudo .pseudo-line").first().textContent())
+        .indexOf("dist[s] = 0") !== -1, true);
+
+    /* 第 0 步：dist[0]=0 其余 ∞ */
+    const readArr = (t) => t.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim())
+      .map((s) => (s === "∞" ? Infinity : Number(s)));
+    eq("第 1 步的 dist 是 [0, ∞, ∞, ∞, ∞, ∞]",
+      readArr(await page.locator("#graphDist").textContent()),
+      [0, Infinity, Infinity, Infinity, Infinity, Infinity]);
+    eq("第 1 步的 pred 全是 -1",
+      readArr(await page.locator("#graphPred").textContent()), [-1, -1, -1, -1, -1, -1]);
+
+    /* 结点旁的 dist 徽标：6 个，编号对上 */
+    eq("每个结点旁都有 dist 徽标", await page.locator("#graphCanvas .gdist").count(), 6);
+    eq("徽标按结点编号挂着",
+      await page.locator("#graphCanvas .gdist").evaluateAll((ns) =>
+        ns.map((n) => n.getAttribute("data-dist-node"))),
+      ["0", "1", "2", "3", "4", "5"]);
+    /* 边权标签：6 条边各一个（BFS/DFS 下没有，这里应当出现） */
+    eq("每条边都画出权重标签", await page.locator("#graphCanvas text[data-weight]").count(),
+      DEMO_GRAPH.edges.length);
+    eq("权重标签上的数字与 data/weights 一致",
+      await page.locator("#graphCanvas text[data-weight]").evaluateAll((ns) =>
+        ns.map((n) => n.textContent)),
+      ["4", "10", "5", "1", "3", "1"]);
+
+    /* ---- 单步：hash 必须随步骤变化 ---- */
+    const hashesDk = [];
+    const hashDk = () => (page.url().split("#")[1] || "");
+    hashesDk.push(hashDk());
+    for (let i = 0; i < 8; i++) {
+      await page.locator("#gStepNext").click();
+      hashesDk.push(hashDk());
+    }
+    ok("Dijkstra 单步时 hash 随步骤变化（至少 4 个不同值）",
+      new Set(hashesDk).size >= 4, JSON.stringify(hashesDk));
+    ok("hash 里带着 gstep 字段",
+      hashesDk[hashesDk.length - 1].indexOf("gstep=") !== -1, hashesDk[hashesDk.length - 1]);
+    eq("hash 里带着 galgo=dijkstra（Dijkstra 的深链没被白名单丢掉）",
+      hashesDk[hashesDk.length - 1].indexOf("galgo=dijkstra") !== -1, true);
+
+    /* ---- 单步至结束 ---- */
+    const stepToEndDk = async () => {
+      for (let i = 0; i < 100; i++) {
+        const info = await page.locator("#graphStepInfo").textContent();
+        const m = info.match(/第 (\d+) \/ (\d+) 步/);
+        if (m && Number(m[1]) >= Number(m[2])) break;
+        await page.locator("#gStepNext").click();
+      }
+    };
+    await stepToEndDk();
+    eq("走完后停在最后一帧",
+      await page.evaluate(() => window.__clab.graphPanel.step), WANT.length - 1);
+
+    /* ---- 断言页面显示的 dist / pred 与 core 一致（核心验收） ---- */
+    const shownDist = readArr(await page.locator("#graphDist").textContent());
+    const shownPred = readArr(await page.locator("#graphPred").textContent());
+    eq("页面显示的 dist 与 core 完全一致", shownDist, RES.dist);
+    eq("页面显示的 dist 字面量就是 [0,4,10,9,12,13]", shownDist, [0, 4, 10, 9, 12, 13]);
+    eq("页面显示的 pred 与 core 完全一致", shownPred, RES.pred);
+    eq("页面显示的 pred 字面量就是 [-1,0,0,1,3,4]", shownPred, [-1, 0, 0, 1, 3, 4]);
+
+    /* 已确定集合 / 确定顺序 */
+    eq("走完后已确定集合是全部 6 个结点",
+      (await page.locator("#graphVisited").textContent()).replace(/\s/g, ""), "{0,1,2,3,4,5}");
+    eq("走完后确定顺序 = [0,1,3,2,4,5]",
+      (await page.locator("#graphSeq").textContent()).split("→")
+        .map((s) => s.trim()).filter(Boolean).map(Number),
+      [0, 1, 3, 2, 4, 5]);
+
+    /* 最短路径文字 */
+    ok("走完后页面给出最短路径 0 → 1 → 3 → 4 → 5",
+      (await page.locator("#graphPathHint").textContent()).indexOf("0 → 1 → 3 → 4 → 5") !== -1,
+      await page.locator("#graphPathHint").textContent());
+
+    /* 结点旁徽标也走到了最终值 */
+    eq("结点旁的 dist 徽标最终值与 dist 数组一致",
+      await page.locator("#graphCanvas .gdist").evaluateAll((ns) => ns.map((n) => n.textContent)),
+      ["0", "4", "10", "9", "12", "13"]);
+
+    /* ---- 刷新可复原：算法 / 步号 / dist 都要回来 ---- */
+    const beforeDk = {
+      algo: await page.evaluate(() => window.__clab.graphPanel.algo),
+      step: await page.evaluate(() => window.__clab.graphPanel.step),
+      dist: await page.locator("#graphDist").textContent(),
+      pred: await page.locator("#graphPred").textContent()
+    };
+    await page.reload();
+    await page.waitForTimeout(350);
+    eq("刷新后算法复原成 dijkstra",
+      await page.locator("#graphAlgo").inputValue(), beforeDk.algo);
+    eq("刷新后步号复原",
+      await page.evaluate(() => window.__clab.graphPanel.step), beforeDk.step);
+    eq("刷新后 dist 读数与刷新前一致",
+      await page.locator("#graphDist").textContent(), beforeDk.dist);
+    eq("刷新后 pred 读数与刷新前一致",
+      await page.locator("#graphPred").textContent(), beforeDk.pred);
+    eq("刷新后 dist 数组仍是最终值",
+      readArr(await page.locator("#graphDist").textContent()), [0, 4, 10, 9, 12, 13]);
+
+    /* ---- 深链：galgo=dijkstra&gstep=k 一次落到指定帧 ---- */
+    await page.goto(PAGE + "#panel=graph&gstart=0&galgo=dijkstra&grep=matrix&gstep=6");
+    await page.waitForTimeout(300);
+    eq("深链把算法复原成 dijkstra",
+      await page.locator("#graphAlgo").inputValue(), "dijkstra");
+    eq("深链把步号复原成 6",
+      await page.evaluate(() => window.__clab.graphPanel.step), 6);
+    eq("深链落到第 6 帧时 dist 与 core 的同一帧一致",
+      readArr(await page.locator("#graphDist").textContent()), WANT[6].dist);
+
+    /* ---- 切回 BFS/DFS：Dijkstra 的读数必须收起，老功能不受影响 ---- */
+    await page.locator("#graphAlgo").selectOption("bfs");
+    await page.waitForTimeout(200);
+    eq("切回 BFS 后 dist 读数区隐藏",
+      await page.locator("#graphDistBlock").isVisible(), false);
+    eq("切回 BFS 后 dist 徽标消失",
+      await page.locator("#graphCanvas .gdist").count(), 0);
+    eq("切回 BFS 后边权标签消失（BFS 不看权）",
+      await page.locator("#graphCanvas text[data-weight]").count(), 0);
+    await stepToEndDk();
+    eq("切回 BFS 后走完仍是 0,1,2,3,4,5（遍历功能没被 Dijkstra 挤掉）",
+      (await page.locator("#graphSeq").textContent()).split("→")
+        .map((s) => s.trim()).filter(Boolean).map(Number),
+      [0, 1, 2, 3, 4, 5]);
+    eq("切回 BFS 走完后标签变回「访问顺序」",
+      await page.locator("#graphSeqLabel").textContent(), "访问顺序");
+
+    /* ---- 关键：每一步的 dist 都随步骤真的变（不是只换了最终值） ---- */
+    await page.goto(PAGE + "#panel=graph&galgo=dijkstra&gstep=0");
+    await page.waitForTimeout(250);
+    const distTrail = [];
+    for (let i = 0; i < 12; i++) {
+      distTrail.push(await page.locator("#graphDist").textContent());
+      await page.locator("#gStepNext").click();
+    }
+    ok("单步过程中 dist 读数确实在变（不是一帧到底的静态图）",
+      new Set(distTrail).size >= 5, JSON.stringify(distTrail));
+    ok("中途出现过 dist[3]=9 的那一帧（松弛 1-3 真的演出来了）",
+      distTrail.some((t) => readArr(t)[3] === 9), JSON.stringify(distTrail));
+  }
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {

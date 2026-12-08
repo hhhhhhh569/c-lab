@@ -7,8 +7,8 @@
     "校验：tools/check-baseline.mjs 拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 做双向比较——低于基准失败，高于基准只提示、不自动改。"
   ],
-  "minCases": 176,
-  "minE2ECases": 176,
+  "minCases": 217,
+  "minE2ECases": 217,
   "updatedAt": "2026-12-08",
   "history": [
     {
@@ -35,6 +35,11 @@
       "date": "2026-12-08",
       "minCases": 176,
       "note": "图页签：BFS/DFS 遍历、邻接矩阵/邻接表切换（互斥显示 + 真实可见性断言）、hash 复原、暂停键"
+    },
+    {
+      "date": "2026-12-08",
+      "minCases": 217,
+      "note": "Dijkstra 最短路：dist/pred 逐帧对账、不可达用例、hash 复原、边权与 dist 徽标"
     }
   ]
 }
