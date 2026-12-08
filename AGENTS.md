@@ -53,9 +53,9 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 | `bash verify.sh` 的 E2E | **必然 `[SKIP]`** | **真跑** |
 | 原因 | WSL 的 bash 里 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge；反向调 `node.exe` 报 `Exec format error` | 下载 chromium，`CLAB_REQUIRE_E2E=1` 强制真跑 |
 | 要验 E2E | 必须在 Windows 侧 `node tools/e2e.mjs` | 无需额外操作 |
-| 根目录的 `CON` 文件 | **存在**（35 字节，内容 `Username for 'https://github.com': `）。**未跟踪**：`git ls-files CON` 空、`git cat-file -t HEAD:CON` 报 not exist、全新 clone 里也没有它。**已被 `.gitignore` 忽略**（`git check-ignore -v CON` 命中 `.gitignore` 里的规则），所以 `git status --porcelain` 里不再出现 `?? CON`，只在 `--ignored` 里以 `!! CON` 出现 | **不存在**（从未入库，CI 的 checkout 里没有这个文件，所以不影响 clone / 构建 / CI） |
+| 根目录的 `CON` | 仓库根 `CON` 为 **35 字节普通文件（非字符设备）**；`ls -la` 显示 `crw-rw-rw- ... 0` 是 **Windows 设备名解析假象**，真实元数据需用 `\\?\` 前缀读取。已加入 `.gitignore`，**未跟踪**，不影响构建 / CI / clone | **不存在**（从未入库，CI 的 checkout 里没有这个文件） |
 
-**关于根目录的 `CON`**：Windows 把 `CON` 当成控制台设备名，所以正常读写这个路径会直接挂住（不是报错，是无限等待——实测 `head -c 100 CON` 会一直卡到超时）。要看内容必须用扩展路径前缀 `\\?\<绝对路径>\CON`：由此确认它是一行 `Username for 'https://github.com': `，是本机早前某次 `git push` 卡在凭据提示、输出被重定向到 `CON` 留下的残骸（`D:\c-lab\CON` 是同一份内容的另一处残留）。**它从未入库**（`git ls-files CON` 为空、`git cat-file -t HEAD:CON` 报 not exist、全新 clone 里没有），所以不影响 clone、构建与 CI。**处置：加进 `.gitignore`（连同类设备名 CON/PRN/AUX/NUL 一起），不删除**——它没有敏感内容、删了也无法阻止下次再被重定向出来，而忽略规则能让 `git status` 保持干净、同时留一条「这里为什么会有个 CON」的线索。
+**关于根目录的 `CON`**：Windows 把 `CON` 当控制台设备名，所以**直接用 `ls` / `cat` / `Get-Item` 访问这个路径会被设备名劫持**——`ls -la` 报的是设备属性（`crw-rw-rw- ... 0`，看着像 0 字节字符设备），`cat`/`head` 则会一直阻塞到超时。**这不是文件损坏，是路径解析**：要拿真实元数据和内容，必须用扩展路径前缀 `\\?\<绝对路径>\CON`（实测由此得到：35 字节、普通文件、内容一行 `Username for 'https://github.com': `）。成因是本机早前某次 `git push` 卡在交互式凭据提示时，输出被重定向到了 `CON`（`D:\c-lab\CON` 是同一份内容的另一处残留）。**处置：先加进 `.gitignore`（连同类设备名 `CON/PRN/AUX/NUL` 一起，防止下次再被重定向生成时污染 `git status`），随后用 `\\?\` 前缀把这个 35 字节删掉**——它只是一句固定提示语，不含用户名/密码/token，没有保留价值；而留着它反而会让每一次按名字访问的工具都被设备名劫持（读挂住、或读到控制台而不是文件）。删掉文件、保留忽略规则：规则防复发，文件不留隐患。它从未入库，所以删除不影响 clone / 构建 / CI。
 
 CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `OK ...`，以及纯 ASCII 的 `SUMMARY cases=N fail=0 skip=0 gate=M verdict=pass`。本机的 `[SKIP]` 是合法分支，不是失败——不要为了「全绿」把校验关掉。
 
