@@ -1,0 +1,80 @@
+# AGENTS.md — c-lab 交接约定
+
+> 给接手的 AI / 未来的自己看。**先读完这一页再动手。**
+> 最后更新：2026-12-08（P3 排序可视化收尾）
+
+## 一句话
+
+C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可单步播放的算法可视化。
+线上 <https://hhhhhhh569.github.io/c-lab/>；产物是根目录自包含单文件 `index.html`，双击即用（`file://` 可跑，不依赖网络与本地服务器）。
+
+## 架构
+
+| 路径 | 职责 |
+|---|---|
+| `app/` | Vite 源码树：`index.html` 骨架、`styles.css`、`main.js` 装配、`core/` 纯函数、`ui/` 只碰 DOM、`data/` 数据装载 |
+| `data/questions.json` | 题库，唯一数据源（加题只改这个） |
+| `c-src/*.c` | 完整可编译的 C 源码，构建时注入页面并高亮 |
+| `tools/` | 校验/发布脚本，**不参与产物指纹** |
+| `dist/` | 构建中间产物（gitignore） |
+| `index.html` | 构建产物，入库；**不要手改**，下次构建会覆盖 |
+
+## 硬约束
+
+1. **改 `app/` 或 `data/` 之后必须先 `npm run build` 再提交。** `verify.sh` 第一步是 `tools/check-build.mjs`，源码指纹或逐字节比对不一致会直接红灯报「忘了重建」。
+2. **全站写 hash 只走 `app/ui/router.js`。** 任何面板都不得自己拼 hash 或直接改 `location.hash` / `history.*`；跳转一律产出 state 交给 router（`go` / `sync`）。这条有断言 + `stateRoundTrip` 往返校验锁着。
+3. **提示词里的「本轮只做 X」指新增范围，不意味着裁剪已有功能。** 接手先核实现状；若 X 已存在、甚至已有 X+Y+Z，正确动作是在现有基础上补齐本轮该做的新东西，而不是把 Y、Z 从界面删掉。判断依据是「这个改动会不会减少用户当前能做的事」。
+4. **删除或下架任何已上线功能，必须显式确认。** 不得因提示词歧义自行推断；真要收窄，先说清「这等于移除 A/B/C」，让用户选。
+5. **读 CI / 日志证据用 `Invoke-WebRequest -OutFile`（或 `cmd /c "... > file"`）保存原始字节，不要用 `.Content`。** `.Content` 是已解码字符串，再 `WriteAllText` 会按 ANSI 回写，中文被「合法地」转成乱码。等价地：不要用 PowerShell 的 `Get-Content` / `Set-Content` 管道处理含非 ASCII 的文本。两条补充判据：
+   - 乱码检测不能只看 U+FFFD（「合法乱码」的哨兵计数是 0）；要「ASCII 结构指标 + 一条已知中文串」**同时**命中才算解码正常。
+   - 从 CI 日志取锚点要先剥掉每行前面的 ISO 时间戳（GitHub Actions 给每一行都加前缀）。
+
+## 当前状态
+
+- **已完成阶段**：P0 练习闭环 → P1 单文件拆分与构建链 → P2 可视化（链表 / KMP / 树 / C 陷阱 / 改错练习）→ **P3 排序可视化（6 算法）**
+- **当前 commit**：`9f16482`（`9f1648296980a2af757b4118e5ccd926d312aee8`）「恢复排序页的快速排序、二选归并、堆排序」
+- **CI 状态**：run 47821331967（build-and-deploy）**verify / build / deploy 三个 job 全 success**
+- **产物**：`index.html` 215943 字节，源码指纹 `22678b5c889ccc514878f1995ac65367`（44 个参与构建的源文件），线上与本地产物逐字节一致
+- **排序页**：**6 种算法全部可用**——冒泡 / 简单选择 / 直接插入 / 快速 / 二路归并 / 堆排序。下拉 6 项、对比表 6 行，全部走同一套单步执行器（柱状图 + 伪代码当前行高亮 + 比较/交换写入计数 + hash 复原）
+- **E2E 基准**：`e2e-baseline.json` 的 `minCases = 120`，实际跑出 **124** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证
+
+## 已知环境差异（本机 vs CI）
+
+| | 本机（Windows + WSL bash） | CI（ubuntu-latest） |
+|---|---|---|
+| `bash verify.sh` 的 E2E | **必然 `[SKIP]`** | **真跑** |
+| 原因 | WSL 的 bash 里 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge；反向调 `node.exe` 报 `Exec format error` | 下载 chromium，`CLAB_REQUIRE_E2E=1` 强制真跑 |
+| 要验 E2E | 必须在 Windows 侧 `node tools/e2e.mjs` | 无需额外操作 |
+
+CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `OK ...`，以及纯 ASCII 的 `SUMMARY cases=N fail=0 skip=0 gate=M verdict=pass`。本机的 `[SKIP]` 是合法分支，不是失败——不要为了「全绿」把校验关掉。
+
+## 验证方式
+
+```bash
+bash verify.sh                # 全量：构建一致性 + 自包含 + C 编译 + 题库 + core + ui + node:test + summary-gate + baseline + baseline-guard + E2E
+node tools/e2e.mjs            # Windows 侧真跑 E2E（本机唯一能验 E2E 的方式）
+npm run build                 # 改完 app/ 或 data/ 必须跑
+node tools/check-build.mjs    # 只验产物是否等于重建结果
+```
+
+- **成功只报一行**（如 `verify.sh → ALL PASS` 或 `E2E 124 条全过`），不要把整篇日志贴给用户。
+- **失败才贴失败行**：只贴 `FAIL` / `FAILURES` / 堆栈里定位所需的那几行，并说明是哪一步红的。
+- 报「已上线」前至少确认三件：CI 三个 job success、`check-build` 逐字节一致、线上指纹与本地相同。
+
+## 关键文件速查
+
+| 想改什么 | 去哪 |
+|---|---|
+| 题库 / 知识点 / 章节 | `data/questions.json` |
+| hash schema（有哪些字段、互斥规则） | `app/core/hash.js` |
+| 跳转的唯一入口 | `app/ui/router.js` |
+| 排序算法与伪代码行号 | `app/core/sortalgo.js`；UI 在 `app/ui/sort-panel.js` |
+| 诊断推荐规则表 | `app/core/recommend.js`（**窄规则必须排在宽规则之前**） |
+| 间隔重复三档调度 | `app/core/srs.js` |
+| 断言 | `tools/test-core.mjs`、`tools/test-ui.mjs`、`tools/unit/core.test.mjs`、`tools/e2e.mjs` |
+
+## 会话管理
+
+- **一个 P 阶段 = 一个新对话。** 阶段结束先更新本文件的「当前状态」，再开新对话。
+- **若单轮上下文明显变长，或发现自己在重复强调同一条约束，立即提醒开新对话**——这通常说明上一轮的上下文已经在拖慢判断。
+- 新对话开场只需要两样：**本文件路径 + 一行任务**。其余背景从本文件与 `README.md` 取，不必复述。
