@@ -780,6 +780,40 @@ try {
 
     /* ---- 表示法切换：邻接矩阵 ⇄ 邻接表 ---- */
     const stepBefore = await page.evaluate(() => window.__clab.graphPanel.step);
+
+    /*
+     * 真实可见性探针：不查类名，查浏览器算出来的 display 与 offsetParent。
+     *
+     * 为什么不能用「:not(.hidden) 计数」代替：那只证明类名加了，
+     * 不证明元素真的不在版面上 —— 而这一页曾经出现的 bug 恰恰是
+     * 「矩阵和邻接表同时挂在页面上」，两个容器的 DOM 都在、都可见。
+     * display / offsetParent 是浏览器对「看不看得见」的最终判定：
+     *   display === "none"        → 它和它的子树都不参与布局
+     *   offsetParent === null     → 没有定位祖先链上的盒子（display:none 时必为 null）
+     * 两个都为真才算「不可见」；任何一个为假就说明它还占着版面。
+     */
+    const visible = async (sel) => page.evaluate((q) => {
+      const n = document.querySelector(q);
+      if (!n) return { exists: false, display: null, offsetParentNull: null, visible: false };
+      const display = getComputedStyle(n).display;
+      const offsetParentNull = n.offsetParent === null;
+      return {
+        exists: true,
+        display: display,
+        offsetParentNull: offsetParentNull,
+        visible: display !== "none" && n.offsetParent !== null
+      };
+    }, sel);
+
+    /* 当前是邻接矩阵：矩阵可见、邻接表必须不可见 */
+    const mVis = await visible("#graphMatrix");
+    const lVis = await visible("#graphList");
+    eq("选邻接矩阵时：矩阵容器可见", mVis.visible, true);
+    eq("选邻接矩阵时：矩阵的 display 不是 none", mVis.display !== "none", true);
+    eq("选邻接矩阵时：邻接表容器不可见", lVis.visible, false);
+    ok("选邻接矩阵时：邻接表的 display === 'none' 或 offsetParent === null",
+      lVis.display === "none" || lVis.offsetParentNull === true,
+      "display=" + lVis.display + " offsetParentNull=" + lVis.offsetParentNull);
     eq("邻接矩阵有 6 行 7 列表格", await page.locator("#graphMatrix table tbody tr").count(), 6);
     eq("邻接矩阵表头 = 空头 + 6 列",
       await page.locator("#graphMatrix table thead th").count(), 7);
@@ -809,6 +843,21 @@ try {
       await page.locator("#graphList .adj-bucket.cur").count(), 1);
     eq("hash 里换成 grep=list",
       page.url().split("#")[1].indexOf("grep=list") !== -1, true);
+
+    /* 反过来：切到邻接表后，表可见、矩阵必须不可见 */
+    const mVis2 = await visible("#graphMatrix");
+    const lVis2 = await visible("#graphList");
+    eq("选邻接表时：邻接表容器可见", lVis2.visible, true);
+    eq("选邻接表时：矩阵容器不可见", mVis2.visible, false);
+    ok("选邻接表时：矩阵的 display === 'none' 或 offsetParent === null",
+      mVis2.display === "none" || mVis2.offsetParentNull === true,
+      "display=" + mVis2.display + " offsetParentNull=" + mVis2.offsetParentNull);
+    /*
+     * 两个容器「都可见」是那个 bug 的直接特征。单独一条总账断言，
+     * 让失败信息一眼能读懂：只有恰好一个表示法占版面。
+     */
+    eq("矩阵与邻接表不会同时可见（恰好一个占版面）",
+      [mVis2.visible, lVis2.visible].filter(Boolean).length, 1);
 
     /* ---- 刷新可复原：算法 / 表示法 / 步骤号 / 起点 ---- */
     const beforeReload = {
