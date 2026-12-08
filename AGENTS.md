@@ -60,6 +60,20 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 
 CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `OK ...`，以及纯 ASCII 的 `SUMMARY cases=N fail=0 skip=0 gate=M verdict=pass`。本机的 `[SKIP]` 是合法分支，不是失败——不要为了「全绿」把校验关掉。
 
+### 本机 git 环境（2026-12-08 记）
+
+- **本地 `.git` 曾被误移**（用户迁移操作所致），已重建并用 `git fetch --unshallow` 补全至 **67 提交**（非浅克隆）；当前 `HEAD == origin/main == e339688`。
+- **本会话用的 `git.exe` 是 niugit，不是 `D:\Git`**：`command -v git` → `.../winuxcmd/usr/bin/git.exe`，exec-path 在 `.../winuxcmd/opt/niugit/mingw64/libexec/git-core`。**它读的 system config 是 `.../winuxcmd/opt/niugit/etc/gitconfig`，其中没有 `credential.helper`**（全文只有 `[http] sslBackend = schannel`）。`D:\Git\etc\gitconfig` 里的 `helper = manager` 对这套 git **无效**——`manager` / `manager-core` 在它的 exec-path 里没有对应可执行文件（那里只有 `git-credential-wincred.exe`），所以别名解析失败。
+- **解决办法：本仓库 local 配置 `credential.helper = wincred`**。`wincred` 是 niugit 自带的 helper，不依赖外部绝对路径，`git credential fill` 与 `push --dry-run` 均实测通过。**不要再"删掉 local 配置靠 system 层回落"**——这条 git 的 system 层没有可回落的 helper。
+- **不动 niugit 的 system config**：改它会影响这台机器上所有 DSH 会话，超出本仓库范围。要一劳永逸应由 DSH 侧决定（例如统一改用 `D:\Git` 那套 git）。
+- **`wincred` 不会弹窗刷新 token**；token 过期时表现为 `fatal: Authentication failed`，此时**临时**用一次性覆盖（不写配置）：
+
+  ```bash
+  git -c credential.helper='D:/Git/mingw64/bin/git-credential-manager.exe' push origin main
+  ```
+
+  注意 GCM 用 `D:/` 正斜杠写法、**不要加 `!` 前缀**（纯路径不需要 shell 执行）。
+
 ## 验证方式
 
 ```bash
