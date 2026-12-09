@@ -1047,3 +1047,62 @@
   .reco-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .reco-actions .btn { padding: 6px 14px; font-size: 12.5px; }
   .reco-more { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+
+  /* ---------- 代码笔记（自测解析 / KMP 两处挂载点共用） ---------- */
+  .qnotes, .kmp-notes { margin-top: 12px; }
+  .notes-fold {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel2);
+    margin: 8px 0;
+  }
+  .notes-fold-head {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--accent);
+    list-style: none;
+  }
+  .notes-fold-head::-webkit-details-marker { display: none; }
+  .notes-fold-head::before { content: "▸ "; color: var(--muted); }
+  .notes-fold[open] .notes-fold-head::before { content: "▾ "; }
+  .notes-fold-count { color: var(--muted); font-size: 11.5px; }
+  .notes-fold-body { padding: 10px 12px 14px; border-top: 1px dashed var(--line); }
+  .notes-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .notes-bar .btn { padding: 6px 12px; font-size: 12px; }
+  .notes-import { position: relative; overflow: hidden; cursor: pointer; }
+  .notes-file { position: absolute; left: -9999px; width: 1px; height: 1px; }
+  .notes-editor { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+  .notes-field {
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 10px; font-size: 12.5px; font-family: inherit;
+  }
+  .notes-code {
+    background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 9px 11px; font-size: 12px;
+    font-family: "Cascadia Code", Consolas, monospace; resize: vertical;
+  }
+  .notes-editor-row { display: flex; gap: 8px; }
+  .notes-editor-row .btn { padding: 6px 14px; font-size: 12px; }
+  .notes-card { border-top: 1px solid var(--line); padding: 9px 0; }
+  .notes-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+  .notes-card-title { font-size: 13px; font-weight: 600; color: var(--text); }
+  .notes-card-time { color: var(--muted); font-size: 11px; }
+  .notes-card-acts { margin-left: auto; display: flex; gap: 6px; }
+  .notes-card-acts .btn { padding: 4px 9px; font-size: 11.5px; }
+  .notes-code-view {
+    margin: 7px 0 0; padding: 9px 11px; border-radius: 6px;
+    background: var(--bg); color: var(--code); font-size: 12px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    white-space: pre-wrap; overflow-x: auto; max-height: 260px; overflow-y: auto;
+  }
+  .notes-error {
+    margin: 0 0 8px; padding: 8px 10px; border-radius: 6px;
+    border: 1px solid #7a3b3b; background: #2a1414; color: #ffb4b4; font-size: 12px; line-height: 1.6;
+  }
+  .notes-warn { color: var(--warn); font-size: 12px; margin: 4px 0 8px; }
+  .notes-meta { color: var(--muted); font-size: 11.5px; margin: 4px 0 8px; }
+  .notes-empty { color: var(--muted); font-size: 12px; margin: 6px 0 0; line-height: 1.7; }

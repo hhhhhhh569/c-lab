@@ -1,0 +1,255 @@
+/*
+ * 代码笔记模型：纯函数，不碰 DOM，也不直接抓 localStorage。
+ *
+ * 存储约定（与 AGENTS.md 的项目约定一致）：
+ *   - 单 key `clab.notes.v1`，整包 JSON；
+ *   - 写入失败一律抛出，由 UI 给用户可见提示——这里绝不静默吞异常
+ *     （core/progress.js 的 lsSave 是历史行为，笔记不能照抄那个吞法）；
+ *   - 写失败时内存状态也不前进，保证「上次成功的那份」不被破坏。
+ *
+ * 导出 JSON 是唯一可靠的跨浏览器 / 跨设备真源，schemaVersion 从 1 起。
+ */
+
+export const LS_KEY = "clab.notes.v1";
+export const EXPORTED_AT_KEY = "clab.notes.exportedAt";
+export const SCHEMA_VERSION = 1;
+
+/** 本阶段开放的挂载点。新增挂载点只往这里加，不再散落字符串字面量。 */
+export const MOUNT_IDS = Object.freeze({
+  QUIZ_EXPLAIN: "quiz-explain",
+  KMP_STR: "kmp-str"
+});
+
+const LANGUAGES = ["c", "c++", "text"];
+let idCounter = 0;
+
+/** 稳定唯一 id：时间戳 + 进程内计数 + 随机尾，不依赖 crypto（file:// 下更省心）。 */
+export function makeId(nowMs, rand) {
+  idCounter += 1;
+  const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const r = typeof rand === "function" ? rand() : Math.random();
+  return "n_" + t.toString(36) + "_" + idCounter.toString(36) + "_" +
+    Math.floor(r * 1e9).toString(36);
+}
+
+const str = (v) => (typeof v === "string" ? v : "");
+const isIso = (v) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
+/**
+ * 把一条记录规范成合法笔记；非法返回 {error}。
+ * topic 必须是题库里真实存在的 t-id（不认识就拒，避免导入后挂不到任何知识点）。
+ */
+export function validateNote(raw, bank) {
+  if (!raw || typeof raw !== "object") return { error: "记录不是对象" };
+  const id = str(raw.id).trim();
+  if (!id) return { error: "缺少 id" };
+  const topic = str(raw.topic).trim();
+  if (!topic) return { error: id + "：缺少 topic" };
+  const ids = bank && Array.isArray(bank.topics) ? bank.topics.map((t) => t.id) : null;
+  if (ids && ids.indexOf(topic) === -1) return { error: id + "：topic " + topic + " 不在题库里" };
+  if (!isIso(raw.createdAt)) return { error: id + "：createdAt 不是合法时间" };
+  if (!isIso(raw.updatedAt)) return { error: id + "：updatedAt 不是合法时间" };
+  const mountId = raw.mountId === undefined || raw.mountId === null ? "" : str(raw.mountId);
+  const language = str(raw.language) || "c";
+  return {
+    note: {
+      id,
+      title: str(raw.title) || "未命名笔记",
+      language: LANGUAGES.indexOf(language) === -1 ? "text" : language,
+      code: str(raw.code),
+      topic,
+      ...(mountId ? { mountId } : {}),
+      createdAt: raw.createdAt,
+      updatedAt: raw.updatedAt
+    }
+  };
+}
+
+/** 读取存储里的整包笔记；坏数据一律按空数组处理，不阻断页面。 */
+export function loadNotes(storage) {
+  try {
+    const raw = storage && storage.getItem(LS_KEY);
+    if (!raw) return [];
+    const obj = JSON.parse(raw);
+    const arr = obj && Array.isArray(obj.notes) ? obj.notes : (Array.isArray(obj) ? obj : []);
+    const seen = new Set();
+    const out = [];
+    arr.forEach((n) => {
+      const v = validateNote(n, null); // 读本地旧数据时不做题库校验：题库改过也不能把用户笔记弄丢
+      if (!v.note || seen.has(v.note.id)) return;
+      seen.add(v.note.id);
+      out.push(v.note);
+    });
+    return out;
+  } catch (e) {
+    return [];
+  }
+}
+
+/** 整包写入；任何异常都原样抛出（UI 负责显示），成功返回写入的数组副本。 */
+export function saveNotes(notes, storage) {
+  if (!storage || typeof storage.setItem !== "function") {
+    throw new Error("没有可用的 localStorage");
+  }
+  const list = Array.isArray(notes) ? notes : [];
+  storage.setItem(LS_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, notes: list }));
+  return list.slice();
+}
+
+/* ---------- 纯 CRUD：一律返回新数组，绝不原地改 ---------- */
+
+export function addNote(notes, input, opts) {
+  const o = opts || {};
+  const now = o.now || new Date().toISOString();
+  const v = validateNote({
+    id: o.id || makeId(o.nowMs, o.rand),
+    title: input.title,
+    language: input.language,
+    code: input.code,
+    topic: input.topic,
+    mountId: input.mountId,
+    createdAt: now,
+    updatedAt: now
+  }, o.bank);
+  if (!v.note) throw new Error(v.error);
+  const list = Array.isArray(notes) ? notes.slice() : [];
+  if (list.some((n) => n.id === v.note.id)) throw new Error("id 已存在：" + v.note.id);
+  list.push(v.note);
+  return list;
+}
+
+export function updateNote(notes, id, patch, opts) {
+  const o = opts || {};
+  const now = o.now || new Date().toISOString();
+  const list = Array.isArray(notes) ? notes.slice() : [];
+  const i = list.findIndex((n) => n.id === id);
+  if (i === -1) return list;
+  const merged = { ...list[i], ...(patch || {}), id, updatedAt: now };
+  const v = validateNote(merged, o.bank);
+  if (!v.note) throw new Error(v.error);
+  list[i] = v.note;
+  return list;
+}
+
+export function deleteNote(notes, id) {
+  return (Array.isArray(notes) ? notes : []).filter((n) => n.id !== id);
+}
+
+/** 关联键过滤：mountId 传空串表示不限挂载点。 */
+export function notesForAnchor(notes, topic, mountId) {
+  return (Array.isArray(notes) ? notes : []).filter((n) =>
+    n.topic === topic && (!mountId || n.mountId === mountId));
+}
+
+/** 导出：文件级 schemaVersion + exportedAt，正文就是当前笔记数组。 */
+export function exportNotes(notes, now) {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: now || new Date().toISOString(),
+    notes: (Array.isArray(notes) ? notes : []).slice()
+  };
+}
+
+/**
+ * 导入：校验 schema / 字段 / topic；重复 id 按 updatedAt 取新。
+ * 返回 {merged, rejected}，rejected 里每条给出 id 和原因，绝不静默丢记录。
+ */
+export function importNotes(json, existing, bank, now) {
+  const base = Array.isArray(existing) ? existing.slice() : [];
+  let obj = json;
+  if (typeof json === "string") {
+    try { obj = JSON.parse(json); }
+    catch (e) { return { merged: base, rejected: [{ id: null, reason: "JSON 解析失败：" + e.message }] }; }
+  }
+  const rejected = [];
+  if (!obj || typeof obj !== "object" || !Array.isArray(obj.notes)) {
+    return { merged: base, rejected: [{ id: null, reason: "文件缺少 notes 数组" }] };
+  }
+  if (obj.schemaVersion !== SCHEMA_VERSION) {
+    return { merged: base, rejected: [{ id: null, reason: "schemaVersion 不支持：" + String(obj.schemaVersion) }] };
+  }
+
+  const valid = [];
+  obj.notes.forEach((raw) => {
+    const v = validateNote(raw, bank);
+    if (v.note) valid.push(v.note);
+    else rejected.push({ id: raw && raw.id ? str(raw.id) : null, reason: v.error });
+  });
+
+  // 同一个导入文件内部重复 id：按 updatedAt 取新，先按 id 分组
+  const byId = new Map();
+  valid.forEach((n) => {
+    const prev = byId.get(n.id);
+    if (!prev || n.updatedAt > prev.updatedAt) byId.set(n.id, n);
+  });
+
+  const merged = base.slice();
+  byId.forEach((incoming, id) => {
+    const i = merged.findIndex((n) => n.id === id);
+    if (i === -1) merged.push(incoming);
+    else if (incoming.updatedAt > merged[i].updatedAt) merged[i] = incoming;
+    // 相等或更旧：保留现有那条（确定性，不靠遍历顺序碰运气）
+  });
+  return { merged, rejected };
+}
+
+/** 工厂：把纯函数接到注入的 storage 上，供页面与测试共用。 */
+export function createNotes(bank, storage, opts) {
+  const o = opts || {};
+  const nowFn = o.now || (() => new Date().toISOString());
+  let state = loadNotes(storage);
+
+  function commit(next) {
+    saveNotes(next, storage);       // 失败抛错 → state 不前进，磁盘上那份保持原样
+    state = next.slice();
+    return state.slice();
+  }
+
+  return {
+    get notes() { return state.slice(); },
+
+    loadNotes() { state = loadNotes(storage); return state.slice(); },
+
+    /** 显式整包保存（测试用它验失败路径）。 */
+    saveNotes(next) { return commit(next); },
+
+    addNote(input) {
+      return commit(addNote(state, input, { bank, now: nowFn(), nowMs: Date.now(), rand: o.rand })) &&
+        state[state.length - 1];
+    },
+
+    updateNote(id, patch) {
+      const next = updateNote(state, id, patch, { bank, now: nowFn() });
+      if (next === state || JSON.stringify(next) === JSON.stringify(state)) return null;
+      commit(next);
+      return state.find((n) => n.id === id) || null;
+    },
+
+    deleteNote(id) {
+      const next = deleteNote(state, id);
+      if (next.length === state.length) return false;
+      commit(next);
+      return true;
+    },
+
+    notesForAnchor(topic, mountId) { return notesForAnchor(state, topic, mountId); },
+
+    exportNotes() {
+      const obj = exportNotes(state, nowFn());
+      try { storage.setItem(EXPORTED_AT_KEY, obj.exportedAt); } catch (e) { /* 导出本身已成功 */ }
+      return obj;
+    },
+
+    importNotes(json) {
+      const r = importNotes(json, state, bank, nowFn());
+      if (r.merged.length !== state.length || JSON.stringify(r.merged) !== JSON.stringify(state)) {
+        commit(r.merged);
+      }
+      return r;
+    },
+
+    lastExportedAt() {
+      try { return storage.getItem(EXPORTED_AT_KEY) || null; } catch (e) { return null; }
+    }
+  };
+}

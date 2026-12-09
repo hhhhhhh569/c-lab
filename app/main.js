@@ -12,6 +12,7 @@
  */
 import bank from "./data/bank.js";
 import { createProgress } from "./core/progress.js";
+import { createNotes } from "./core/notes.js";
 import { PITFALLS } from "./data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "./data/reference.js";
 import { CODE_FILES } from "./data/code.js";
@@ -29,6 +30,7 @@ import { initTreePanel } from "./ui/tree-panel.js";
 import { initGraphPanel } from "./ui/graph-panel.js";
 import { initDebugPanel } from "./ui/debug-panel.js";
 import { initRouter } from "./ui/router.js";
+import { mountNotesPanel } from "./ui/notes-panel.js";
 
 /*
  * router 要等所有面板建好才能 start()（它会立刻应用 hash 里的状态），
@@ -78,11 +80,29 @@ const search = initSearch(
   navigate
 );
 
+/*
+ * 代码笔记：全站共用一个模型实例。
+ * 两个 createNotes 实例各有自己的内存副本，跨挂载点会互相覆盖——所以这里只建一次。
+ */
+const notesModel = createNotes(bank, window.localStorage);
+
 const quiz = initQuiz(bank, progress, () => search.invalidate(), {
   navigate,
-  syncHash
+  syncHash,
+  /* 代码笔记：公共模型 + 公共折叠组件；挂载点只调一行。 */
+  notes: {
+    api: notesModel,
+    mount: mountNotesPanel
+  }
 });
 const dbg = initDebugPanel(bank);
+
+/* KMP 挂载点：笔记挂在串格/手算表下方，不进单步执行器内部。 */
+const kmpNotes = document.getElementById("kmpNotes");
+if (kmpNotes) {
+  mountNotesPanel(kmpNotes, { topic: "t41", mountId: "kmp-str", title: "我的 KMP 版本" },
+    notesModel);
+}
 
 /*
  * 路由：先建实例，再把各面板的「进入某状态」能力接上，最后处理初始 hash。
@@ -121,5 +141,5 @@ router.start();
 /* 供 E2E 与调试用：把这些实例挂出去，测试可以直接驱动它们 */
 window.__clab = {
   quiz, kmp, codePanel, traps, sortPanel, treePanel, graphPanel, dbg, search, progress,
-  listDemo, router, tabs
+  listDemo, router, tabs, notes: notesModel
 };

@@ -36,6 +36,11 @@ import {
 } from "../app/core/link.js";
 import { topicName } from "../app/core/quiz.js";
 import { formatSummary, parseSummary, findSummary, stripLogPrefix, VERDICTS, SUMMARY_KEYS } from "./summary.mjs";
+import {
+  LS_KEY as NOTES_KEY, EXPORTED_AT_KEY, SCHEMA_VERSION, MOUNT_IDS,
+  makeId, validateNote, addNote, updateNote, deleteNote, notesForAnchor,
+  exportNotes, importNotes, createNotes
+} from "../app/core/notes.js";
 
 import { PITFALLS } from "../app/data/pitfalls.js";
 import { BOOK, DS_CHAPTERS } from "../app/data/reference.js";
@@ -1880,6 +1885,105 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     dk0, [0, 1, 1, 2, 3, 4]);
   eq("无权图上从 0 到 5 的 dist = 4（走 0-1-3-4-5 四步）", dk0[5], 4);
   eq("无权图上从 0 到 3 的 dist = 2（0-1-3 或 0-2-3 都行）", dk0[3], 2);
+}
+
+/* ==================== 27. 代码笔记（app/core/notes.js） ==================== */
+{
+  eq("笔记存储 key 是 clab.notes.v1", NOTES_KEY, "clab.notes.v1");
+  eq("导出 schemaVersion 为 1", SCHEMA_VERSION, 1);
+  eq("本阶段两个 mountId", [MOUNT_IDS.QUIZ_EXPLAIN, MOUNT_IDS.KMP_STR],
+    ["quiz-explain", "kmp-str"]);
+
+  /* ---- id 唯一性与 updatedAt ---- */
+  const ids = new Set();
+  for (let i = 0; i < 200; i++) ids.add(makeId(1700000000000 + i, () => i / 200));
+  eq("makeId 连发 200 个不重复", ids.size, 200);
+
+  const t0 = "2026-12-09T00:00:00.000Z";
+  const t1 = "2026-12-09T01:00:00.000Z";
+  const seed = addNote([], {
+    title: "我的快排", language: "c", code: "void qsort(){}", topic: "t48", mountId: "quiz-explain"
+  }, { bank, id: "n_fixed", now: t0 });
+  eq("addNote 后数组精确匹配（首条）", seed, [{
+    id: "n_fixed", title: "我的快排", language: "c", code: "void qsort(){}",
+    topic: "t48", mountId: "quiz-explain", createdAt: t0, updatedAt: t0
+  }]);
+  const changed = updateNote(seed, "n_fixed", { code: "void qsort(int*a){}" }, { bank, now: t1 });
+  eq("updateNote 后 updatedAt 变化且 code 精确", changed[0].updatedAt, t1);
+  eq("updateNote 不改 createdAt", changed[0].createdAt, t0);
+  eq("updateNote 返回新数组（原数组没被原地改）", seed[0].code, "void qsort(){}");
+  const removed = deleteNote(changed, "n_fixed");
+  eq("deleteNote 后为空数组", removed, []);
+  eq("deleteNote 返回新数组（changed 仍有 1 条）", changed.length, 1);
+  eq("删除不存在的 id 原样返回", deleteNote(changed, "nope"), changed);
+
+  /* ---- notesForAnchor：关联键隔离 ---- */
+  const a = addNote([], { title: "A", code: "a", topic: "t41", mountId: "kmp-str" },
+    { bank, id: "n_a", now: t0 });
+  const b = addNote(a, { title: "B", code: "b", topic: "t05", mountId: "quiz-explain" },
+    { bank, id: "n_b", now: t0 });
+  const c = addNote(b, { title: "C", code: "c", topic: "t41", mountId: "quiz-explain" },
+    { bank, id: "n_c", now: t0 });
+  eq("notesForAnchor(t41,kmp-str) 精确只取 A",
+    notesForAnchor(c, "t41", "kmp-str").map((n) => n.id), ["n_a"]);
+  eq("notesForAnchor(t41,quiz-explain) 精确只取 C",
+    notesForAnchor(c, "t41", "quiz-explain").map((n) => n.id), ["n_c"]);
+  eq("notesForAnchor(t05,'') 不限 mountId 取 B",
+    notesForAnchor(c, "t05", "").map((n) => n.id), ["n_b"]);
+  eq("notesForAnchor 未知 topic 返回空", notesForAnchor(c, "t99", ""), []);
+
+  /* ---- export / import ---- */
+  const exp = exportNotes(c, t1);
+  eq("exportNotes 的 schemaVersion", exp.schemaVersion, 1);
+  eq("exportNotes 的 exportedAt", exp.exportedAt, t1);
+  eq("exportNotes 的 notes 与页面一致", exp.notes, c);
+  eq("exportNotes 返回副本（改它不影响原数组）", (exp.notes.push({}), c.length), 3);
+
+  const dupOld = { ...seed[0], title: "旧版本", updatedAt: t0 };
+  const dupNew = { ...seed[0], title: "新版本", updatedAt: t1 };
+  const impDup = importNotes({ schemaVersion: 1, exportedAt: t1, notes: [dupNew, dupOld] },
+    [dupOld], bank);
+  eq("重复 id 按 updatedAt 取新", impDup.merged.map((n) => [n.id, n.title]),
+    [["n_fixed", "新版本"]]);
+  eq("重复 id 合并时不产生 rejected", impDup.rejected, []);
+
+  const impBad = importNotes({ schemaVersion: 1, notes: [
+    { ...seed[0], id: "n_good", topic: "t01", updatedAt: t1 },
+    { ...seed[0], id: "n_bad", topic: "t99", updatedAt: t1 }
+  ] }, [], bank);
+  eq("非法 topic 的记录被拒绝", impBad.rejected.length, 1);
+  ok("rejected 带 id 与原因",
+    impBad.rejected[0].id === "n_bad" && impBad.rejected[0].reason.indexOf("t99") !== -1,
+    JSON.stringify(impBad.rejected));
+  eq("合法的 n_good 仍被合并", impBad.merged.map((n) => n.id), ["n_good"]);
+  const impVer = importNotes({ schemaVersion: 2, notes: [] }, c, bank);
+  eq("schemaVersion 不匹配时原样保留现有", impVer.merged, c);
+  ok("schemaVersion 不匹配给出原因", impVer.rejected.length === 1);
+
+  /* ---- 写入失败：core 只验抛错，不吞异常 ---- */
+  const goodStore = makeStorage();
+  const model = createNotes(bank, goodStore, { now: () => t0, rand: () => 0 });
+  model.addNote({ title: "落盘的一条", code: "int main(){}", topic: "t01", mountId: "quiz-explain" });
+  eq("正常写入后 localStorage 有整包 JSON",
+    JSON.parse(goodStore._map.get(NOTES_KEY)).notes.length, 1);
+
+  const boom = new Error("quota");
+  boom.name = "QuotaExceededError";
+  const badStore = {
+    getItem: (k) => goodStore.getItem(k),
+    setItem: () => { throw boom; }
+  };
+  const badModel = createNotes(bank, badStore, { now: () => t1 });
+  let threw = null;
+  try { badModel.saveNotes([{ ...seed[0], id: "n_overwrite" }]); } catch (e) { threw = e; }
+  ok("setItem 抛错时 saveNotes 原样抛出（不是静默吞）", threw === boom,
+    String(threw && threw.name));
+  eq("写失败后原 localStorage 内容未被破坏",
+    JSON.parse(goodStore._map.get(NOTES_KEY)).notes.length, 1);
+  let addThrew = null;
+  try { badModel.addNote({ title: "满配额", code: "x", topic: "t01" }); }
+  catch (e) { addThrew = e; }
+  ok("addNote 在写失败时也抛错", addThrew === boom, String(addThrew && addThrew.name));
 }
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);

@@ -13,7 +13,9 @@ import {
  * @param {object} bank            题库
  * @param {object} progress        core/progress.js 的实例
  * @param {Function} onAnswered    答完一题后的回调（刷新搜索索引等）
- * @param {{navigate?:Function, syncHash?:Function}} [hooks]
+ * @param {{navigate?:Function, syncHash?:Function, notes?:{api:object,mount:Function}}} [hooks]
+ *   notes.api / notes.mount 是代码笔记的公共模型与公共折叠组件：
+ *   每题解析下方用它挂「我的版本」，关联键 = q.topic + 'quiz-explain'。
  *   navigate(state) 是**唯一**的跳转入口：推荐卡片的动作、解析里的动画按钮
  *   都先算出目标 state（用 core/link.js 的工厂），再交给它。
  *   早先这里是 switchTab / kmpLoad / gotoAnim 三个各管一段的回调，
@@ -514,6 +516,15 @@ export function initQuiz(bank, progress, onAnswered, hooks) {
       box.appendChild(explain);
       box.appendChild(animBar);
       box.appendChild(whyNotBox);
+
+      /* 代码笔记：公共组件，一行挂载。只在答题后展开（解析可见时才出现）。 */
+      if (hk.notes && hk.notes.api && hk.notes.mount) {
+        const notesHost = el("div", "qnotes");
+        hk.notes.mount(notesHost, {
+          topic: item.topic, mountId: "quiz-explain", title: "我的版本（这道题）"
+        }, hk.notes.api);
+        box.appendChild(notesHost);
+      }
       quizList.appendChild(box);
     });
   }

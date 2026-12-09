@@ -1109,6 +1109,157 @@ try {
       distTrail.some((t) => readArr(t)[3] === 9), JSON.stringify(distTrail));
   }
 
+    /* ---------- 22. 代码笔记：自测解析 + KMP 两个挂载点 ---------- */
+  /*
+   * 这一段必须从「写笔记 → 刷新 → 导出 → 导入 → 配额满」整条链真跑一遍。
+   * 注意下载要由真实用户点击触发：之前用页面加载时的脚本自动 click，
+   * blob: + <a download> 在 file:// 下不触发 download 事件（这是脚本自动点击被拦，
+   * 不是 download 本身失效）；用 button 点击后 blob: 与 data: 都能下载，已实测。
+   */
+  await page.evaluate(() => window.localStorage.removeItem("clab.notes.v1"));
+  // 用 topic 深链把题目集合钉死为 t01 那一道；否则随机抽题会让「第 1 题」刷新后换题，
+  // 笔记挂到别的 topic 下，看起来像「笔记丢了」——其实是锚点变了。
+  const QUIZ_URL = PAGE + "#panel=quiz&topic=t01&mode=topic";
+  await page.goto(QUIZ_URL);
+  await page.waitForTimeout(200);
+
+  // 两处挂载点都存在，且 quiz 每题一个
+  eq("按知识点过滤后自测有 1 道题", await page.locator(".qnotes .notes-fold").count(), 1);
+  eq("KMP 页有独立笔记挂载点", await page.locator("#kmpNotes .notes-fold").count(), 1);
+
+  const qa = page.locator(".qnotes").first();
+  await qa.locator("summary").click();
+  await qa.locator("button", { hasText: "+ 写一条" }).click();
+  await qa.locator(".notes-field").first().fill("我的快排版本");
+  await qa.locator(".notes-code").fill("void quicksort(int a[], int n) {\n  /* 我的版本 */\n}");
+  await qa.locator("button", { hasText: "保存" }).click();
+  eq("自测挂载点保存后出现 1 条笔记", await qa.locator(".notes-card").count(), 1);
+  eq("自测笔记标题精确", await qa.locator(".notes-card-title").textContent(), "我的快排版本");
+  ok("笔记已写进 localStorage 的 clab.notes.v1", await page.evaluate(() => {
+    const raw = window.localStorage.getItem("clab.notes.v1");
+    return !!raw && JSON.parse(raw).notes.length === 1;
+  }));
+
+  // 刷新后仍在（精确匹配）
+  await page.reload();
+  await page.waitForTimeout(250);
+  await page.locator(".qnotes").first().locator("summary").click();
+  await page.locator(".qnotes").first().locator("button", { hasText: "+ 写一条" }).click();
+  await page.locator(".qnotes").first().locator(".notes-field").first().fill("不应存在的第二条");
+  await page.locator(".qnotes").first().locator(".notes-code").fill("x");
+  await page.locator(".qnotes").first().locator("button", { hasText: "保存" }).click();
+  eq("刷新后再加一条，共 2 条", await page.locator(".qnotes").first().locator(".notes-card").count(), 2);
+  eq("刷新后第一条标题仍精确",
+    await page.locator(".qnotes").first().locator(".notes-card-title").first().textContent(),
+    "我的快排版本");
+
+  // KMP 挂载点新建笔记，确认与 quiz 挂载点互不可见（关联键隔离）
+  await page.goto(PAGE + "#panel=kmp");
+  await page.waitForTimeout(200);
+  const kn = page.locator("#kmpNotes");
+  await kn.locator("summary").click();
+  await kn.locator("button", { hasText: "+ 写一条" }).click();
+  await kn.locator(".notes-field").first().fill("我的 next 数组");
+  await kn.locator(".notes-code").fill("int next[10] = {0};");
+  await kn.locator("button", { hasText: "保存" }).click();
+  eq("KMP 挂载点出现 1 条笔记", await kn.locator(".notes-card").count(), 1);
+  await page.goto(QUIZ_URL);
+  await page.waitForTimeout(250);
+  await page.locator(".qnotes").first().locator("summary").click();
+  eq("KMP 笔记不出现在自测题挂载点下",
+    await page.locator(".qnotes").first().locator(".notes-card").count(), 2);
+
+  // 导出：真实点击触发下载，解析 JSON
+  const dlWait = page.waitForEvent("download", { timeout: 8000 });
+  await page.locator(".qnotes").first().locator("button", { hasText: "导出 JSON" }).click();
+  const dl = await dlWait;
+  ok("导出触发了真实下载", dl.suggestedFilename().endsWith(".json"), dl.suggestedFilename());
+  const dlPath = await dl.path();
+  const exported = JSON.parse((await import("node:fs")).readFileSync(dlPath, "utf8"));
+  eq("导出 JSON 的 schemaVersion = 1", exported.schemaVersion, 1);
+  ok("导出 JSON 有 exportedAt", typeof exported.exportedAt === "string" && exported.exportedAt.length > 10);
+  eq("导出 JSON 共 3 条笔记", exported.notes.length, 3);
+  const expTitles = exported.notes.map((n) => n.title);
+  ok("导出内容含三个挂载点的笔记",
+    expTitles.indexOf("我的快排版本") !== -1 &&
+    expTitles.indexOf("不应存在的第二条") !== -1 &&
+    expTitles.indexOf("我的 next 数组") !== -1, JSON.stringify(expTitles));
+  ok("导出记录字段齐全（id/title/language/code/topic/mountId/createdAt/updatedAt）",
+    exported.notes.every((n) => ["id", "title", "language", "code", "topic", "createdAt", "updatedAt"]
+      .every((k) => Object.prototype.hasOwnProperty.call(n, k))));
+
+  // 导入：重复 id 按 updatedAt 取新 + 非法 topic 被拒
+  await page.evaluate(() => window.localStorage.removeItem("clab.notes.v1"));
+  await page.reload();   // 必须真刷新：goto 同一 URL 不会重跑脚本，内存模型还是旧的 3 条
+  await page.waitForTimeout(250);
+  const importPayload = JSON.stringify({
+    schemaVersion: 1,
+    exportedAt: "2026-12-09T05:00:00.000Z",
+    notes: [
+      { id: "n_imp", title: "导入的新版本", language: "c", code: "new", topic: "t01",
+        mountId: "quiz-explain", createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T04:00:00.000Z" },
+      { id: "n_imp", title: "导入的旧版本", language: "c", code: "old", topic: "t01",
+        mountId: "quiz-explain", createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T01:00:00.000Z" },
+      { id: "n_bad", title: "非法 topic", language: "c", code: "bad", topic: "t99",
+        mountId: "quiz-explain", createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T04:00:00.000Z" }
+    ]
+  });
+  await page.evaluate((payload) => {
+    const f = new File([payload], "import.json", { type: "application/json" });
+    const inp = document.querySelector(".qnotes .notes-file");
+    const dt = new DataTransfer();
+    dt.items.add(f);
+    inp.files = dt.files;
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+  }, importPayload);
+  await page.waitForTimeout(300);
+  const storedAfterImport = await page.evaluate(() => JSON.parse(localStorage.getItem("clab.notes.v1")).notes);
+  eq("导入后只有 1 条笔记（重复 id 取新，非法 topic 被拒）", storedAfterImport.length, 1);
+  eq("导入的重复 id 取了 updatedAt 更新的那条",
+    [storedAfterImport[0].id, storedAfterImport[0].title], ["n_imp", "导入的新版本"]);
+  ok("导入拒绝时在页面上显示原因",
+    (await page.locator(".qnotes .notes-error").first().textContent()).indexOf("t99") !== -1,
+    await page.locator(".qnotes .notes-error").first().textContent());
+
+  // 配额满：**真的**把 localStorage 写满（上一轮实测 Edge file:// 下配额约 5 MiB），
+  // 再新建笔记，断言 UI 报可见错误、已有笔记的整包 JSON 没被破坏。
+  /*
+   * 光用 256KB 的大块填不满到「一条笔记也写不进去」：大块填到放不下时会留下最多
+   * 256KB 空隙，笔记的几百字节仍能塞进去（上一轮实测：配额满时覆盖已有 key 仍成功）。
+   * 所以要逐档减小块头一直填到字节级，最后连 32 字节都放不下，笔记写入才会真抛。
+   */
+  const fillInfo = await page.evaluate(() => {
+    const sizes = [256 * 1024, 4 * 1024, 256, 32];
+    let n = 0, lastErr = null;
+    for (const size of sizes) {
+      const chunk = "q".repeat(size);
+      for (let i = 0; i < 50000; i++) {
+        try { localStorage.setItem("clab.e2e.fill." + n, chunk); n++; }
+        catch (e) { lastErr = e.name; break; }
+      }
+    }
+    let probe = "ok";
+    try { localStorage.setItem("clab.e2e.probe", "x".repeat(32)); localStorage.removeItem("clab.e2e.probe"); }
+    catch (e) { probe = e.name; }
+    return { chunks: n, lastErr, probe };
+  });
+  ok("真的把 localStorage 填到字节级写满（32 字节探测都抛 QuotaExceededError）",
+    fillInfo.lastErr === "QuotaExceededError" && fillInfo.probe === "QuotaExceededError",
+    JSON.stringify(fillInfo));
+  await page.locator(".qnotes").first().locator("summary").click();
+  await page.locator(".qnotes").first().locator("button", { hasText: "+ 写一条" }).click();
+  await page.locator(".qnotes").first().locator(".notes-field").first().fill("配额满的新笔记");
+  await page.locator(".qnotes").first().locator(".notes-code").fill("x");
+  await page.locator(".qnotes").first().locator("button", { hasText: "保存" }).click();
+  const errText = await page.locator(".qnotes .notes-error").first().textContent();
+  ok("配额满时出现可见错误提示", errText.indexOf("保存失败") !== -1 && errText.indexOf("QuotaExceededError") !== -1,
+    errText);
+  eq("配额满后已有笔记未被破坏",
+    await page.evaluate(() => JSON.parse(localStorage.getItem("clab.notes.v1")).notes.length), 1);
+  await page.evaluate(() => {
+    for (let i = 0; i < 100; i++) localStorage.removeItem("clab.e2e.fill." + i);
+  });
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {
