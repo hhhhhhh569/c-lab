@@ -17,6 +17,7 @@ export const TRAPS = [
   {
     title: "无符号溢出会回绕，有符号溢出是未定义行为",
     level: 1,
+    topic: "trap-unsigned-overflow",
     why:
       "C 标准对<b>无符号</b>整数定义了模运算：<code>UINT_MAX + 1</code> 一定回绕成 0，可以依赖。" +
       "但<b>有符号</b>溢出是 <b>未定义行为（UB）</b>，编译器可以假定它不会发生，进而做出" +
@@ -39,6 +40,7 @@ export const TRAPS = [
   {
     title: "有符号和无符号比较，会把有符号那个转成无符号",
     level: 3,
+    topic: "trap-sign-compare",
     why:
       "两个操作数一个是 <code>int</code>、一个是 <code>unsigned int</code> 时，C 会把 <code>int</code> " +
       "转换（不是按数值，而是按位模式）成 <code>unsigned int</code>。<code>-1</code> 于是变成 " +
@@ -62,6 +64,7 @@ export const TRAPS = [
   {
     title: "短路求值：&& 左边为假、|| 左边为真时，右边根本不执行",
     level: 1,
+    topic: "trap-short-circuit",
     why:
       "<code>&&</code> 和 <code>||</code> 有<b>短路</b>语义。这意味着右边表达式里的函数调用、" +
       "自增、赋值都不会发生。好处是可以写 <code>if (p && *p)</code> 先判空；坏处是把有副作用的操作" +
@@ -84,6 +87,7 @@ export const TRAPS = [
   {
     title: "宏只是文本替换，参数和整体都要加括号",
     level: 2,
+    topic: "trap-macro-parens",
     why:
       "宏不是函数，是<b>预处理阶段的文本替换</b>。<code>#define SQ(x) x * x</code> 展开 " +
       "<code>SQ(1+2)</code> 得到 <code>1+2*1+2</code>，按优先级算出来是 5 而不是 9。" +
@@ -106,6 +110,7 @@ export const TRAPS = [
   {
     title: "malloc 可能失败，返回 NULL 必须检查",
     level: 1,
+    topic: "trap-malloc-check",
     why:
       "<code>malloc</code> 申请不到内存时返回 <b>NULL</b>，不是抛异常、不会自己退出。" +
       "不检查就直接 <code>*p = 7</code>，等于对空地址写入，通常立刻段错误。" +
@@ -126,6 +131,7 @@ export const TRAPS = [
   {
     title: "结构体对齐：字段顺序会影响 sizeof",
     level: 2,
+    topic: "t31",
     why:
       "编译器为了让成员按各自对齐要求访问，会在字段之间<b>插入填充字节</b>。" +
       "<code>struct { char a; int b; char c; }</code> 并不是 1+4+1 = 6，而是 " +
@@ -150,6 +156,7 @@ export const TRAPS = [
   {
     title: "数组作为函数参数会退化成指针",
     level: 2,
+    topic: "t21",
     why:
       "形参写成 <code>int arr[10]</code>，编译器一律改看成 <code>int *arr</code>；那个 10 " +
       "被完全忽略。所以在函数里 <code>sizeof(arr)</code> 得到的是<b>指针大小</b>（64 位下 8 字节），" +
@@ -173,6 +180,7 @@ export const TRAPS = [
   {
     title: "i++ 与 ++i 在表达式里的求值顺序",
     level: 2,
+    topic: "t05",
     why:
       "<code>i++</code> 先用旧值再把 i 加 1，<code>++i</code> 先加 1 再用新值。" +
       "单独一行做自增时两者等价；一旦嵌进表达式，结果就不同。更要小心的是 <b>未定序</b>：" +

@@ -618,9 +618,58 @@ initReference();
 {
   const { initTraps } = await import("../app/ui/traps.js");
   const { TRAPS } = await import("../app/data/traps.js");
-  const traps = initTraps();
+  const { mountNotesPanel } = await import("../app/ui/notes-panel.js");
+  const { createNotes, MOUNT_IDS } = await import("../app/core/notes.js");
+
+  /*
+   * 不注入 notes 时：骨架照常渲染，且**不该**冒出笔记折叠区。
+   * 这条锁的是「挂载点只由 hooks 决定」，避免以后误在 UI 里自己 new 一个模型。
+   */
+  initTraps();
+  eq("不注入 notes 时陷阱条目照常渲染", byClass($("trapList"), "pit").length, TRAPS.length);
+  eq("不注入 notes 时没有笔记折叠区", byClass($("trapList"), "notes-fold").length, 0);
+
+  /* 注入公共模型 + 公共组件：每条陷阱下方各一个折叠区 */
+  $("trapList").innerHTML = "";
+  const store = makeStorage();
+  const model = createNotes(bank, store);
+  const traps = initTraps({ notes: { api: model, mount: mountNotesPanel } });
 
   eq("陷阱条目数", byClass($("trapList"), "pit").length, TRAPS.length);
+  eq("每条陷阱下方都有「我的版本」折叠区",
+    byClass($("trapList"), "notes-fold").length, TRAPS.length);
+  eq("折叠区标题含「我的版本」",
+    byClass($("trapList"), "notes-fold-title").every((e) => e.textContent.indexOf("我的版本") !== -1), true);
+  eq("折叠区挂在 .trap-notes 容器里",
+    byClass($("trapList"), "trap-notes").length, TRAPS.length);
+  // 陷阱折叠区必须在「记忆点」之后，而不是插在结果表中
+  const firstBody = byClass($("trapList"), "pit-body-inner")[0];
+  const kids = firstBody.children.map((c) => c.className);
+  eq("笔记折叠区排在记忆点之后（顺序：note → trap-notes）",
+    kids.slice(-2), ["trap-note", "trap-notes"]);
+
+  /* 关联键真的按 trap.topic + mountId='trap' 落到模型上 */
+  const t31 = TRAPS.find((t) => t.topic === "t31");
+  ok("陷阱数据里有复用题库 t-id 的条目（t31 结构体对齐）", !!t31);
+  model.addNote({ title: "我的对齐理解", code: "struct A{int b;char a;char c;};", topic: "t31", mountId: MOUNT_IDS.TRAP });
+  model.addNote({ title: "题目侧的笔记", code: "q", topic: "t31", mountId: "quiz-explain" });
+  eq("同一 topic 下 trap 挂载只看见陷阱那条",
+    model.notesForAnchor("t31", MOUNT_IDS.TRAP).map((n) => n.title), ["我的对齐理解"]);
+  eq("同一 topic 下 quiz 挂载看不见陷阱那条",
+    model.notesForAnchor("t31", "quiz-explain").map((n) => n.title), ["题目侧的笔记"]);
+
+  // 重新渲染（难度筛一次再回来）后，笔记数应该被正确回读
+  $("trapFilter").value = "3";
+  $("trapFilter").dispatch("change");
+  eq("只看难度 3 时条目数", byClass($("trapList"), "pit").length,
+    TRAPS.filter((t) => t.level === 3).length);
+  eq("筛选后笔记折叠区跟着条目数走（难度 3 有几个就有几个）",
+    byClass($("trapList"), "notes-fold").length, TRAPS.filter((t) => t.level === 3).length);
+  $("trapFilter").value = "0";
+  $("trapFilter").dispatch("change");
+  eq("回到全部时条目数恢复", byClass($("trapList"), "pit").length, TRAPS.length);
+
+  /* ---- 原有断言：代码段 / 结果表 / 真实数字 ---- */
   // 错误/正确代码各是一段 <pre>：注意 class 里还带 "lbl bad"/"lbl good" 的标签段落，
   // 所以要按标签名过滤，不能只按类名数（那样会数成两倍）。
   const pres = byClass($("trapList"), "bad").concat(byClass($("trapList"), "good"))
@@ -632,15 +681,6 @@ initReference();
   ok("运行结果表每行 2 格",
     outTables.every((t) => tableShape(t).rows.every((n) => n === 2)),
     JSON.stringify(outTables.map((t) => tableShape(t).rows)));
-
-  // 难度筛选
-  $("trapFilter").value = "3";
-  $("trapFilter").dispatch("change");
-  eq("只看难度 3 时条目数", byClass($("trapList"), "pit").length,
-    TRAPS.filter((t) => t.level === 3).length);
-  $("trapFilter").value = "0";
-  $("trapFilter").dispatch("change");
-  eq("回到全部时条目数恢复", byClass($("trapList"), "pit").length, TRAPS.length);
 
   // 用真实编译结果校验页面上的关键数字（这些值由 c-src/traps.c 断言过）
   const all = $("trapList").innerHTML;

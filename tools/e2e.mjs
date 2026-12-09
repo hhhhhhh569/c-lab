@@ -1276,6 +1276,115 @@ try {
     for (let i = 0; i < 100; i++) localStorage.removeItem("clab.e2e.fill." + i);
   });
 
+  /* ---------- 23. 代码笔记第二阶段：C 陷阱条目上的「我的版本」挂载点 ---------- */
+  /*
+   * 这一段验的是「陷阱挂载点真的接上了、而且与 quiz 挂载点互不串门」。
+   * 关联键用 trap.topic（题库 t-id 或挂载点专用 id），mountId 固定 'trap'。
+   * 特别挑 t31（结构体对齐，题库里 q31 同 topic）做交叉验证：
+   * 同一个 topic 下 trap 与 quiz-explain 两个 mountId 必须各自独立。
+   */
+  /*
+   * 先清空存储再**真刷新**：只改 hash 的 goto 属于同文档导航，不会重跑脚本，
+   * 内存里那个 createNotes 模型还是上一段留下的内容——于是新笔记会跟旧的一条
+   * 一起落盘，看起来像「串门」，其实是没重新装载。必须 reload。
+   */
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto(PAGE + '#panel=traps');
+  await page.reload();
+  await page.waitForTimeout(300);
+  eq('清空存储并刷新后，陷阱页没有任何笔记残留',
+    await page.evaluate(() => localStorage.getItem('clab.notes.v1')), null);
+  const trapN = await page.locator('#trapList .pit').count();
+  eq('陷阱页每条都有笔记挂载点（.pit 数 = .trap-notes 数）',
+    await page.locator('#trapList .trap-notes').count(), trapN);
+  eq('每条陷阱下方恰好一个 notes-fold 折叠区',
+    await page.locator('#trapList .trap-notes .notes-fold').count(), trapN);
+  ok('陷阱条目带稳定锚点 data-topic（不是拿中文标题当键）', trapN > 0 &&
+    (await page.locator('#trapList .pit[data-topic="t31"]').count()) === 1);
+
+  // 只开 t31 那条（结构体对齐）。点 .pit-head 展开卡片，再点 summary 展开笔记。
+  const t31Pit = page.locator('#trapList .pit[data-topic="t31"]');
+  const hashBefore = await page.evaluate(() => location.hash);
+  await t31Pit.locator('.pit-head').click();
+  await t31Pit.locator('.trap-notes .notes-fold-head').click();
+  const hashAfter = await page.evaluate(() => location.hash);
+  eq('展开陷阱笔记区不写 hash（折叠态不占路由）', hashAfter, hashBefore);
+
+  await t31Pit.locator('.trap-notes').getByText('+ 写一条').click();
+  await t31Pit.locator('.trap-notes .notes-field').first().fill('我的结构体对齐版本');
+  await t31Pit.locator('.trap-notes .notes-code').fill('struct A { int b; char a; char c; };');
+  await t31Pit.locator('.trap-notes').getByText('保存', { exact: true }).click();
+  eq('陷阱挂载点保存后出现 1 条笔记',
+    await t31Pit.locator('.trap-notes .notes-card').count(), 1);
+  eq('陷阱笔记标题精确',
+    await t31Pit.locator('.trap-notes .notes-card-title').textContent(), '我的结构体对齐版本');
+  const storedTrap = await page.evaluate(() => {
+    const raw = window.localStorage.getItem('clab.notes.v1');
+    return raw ? JSON.parse(raw).notes : [];
+  });
+  eq('陷阱笔记落盘的关联键是 topic=t31 / mountId=trap',
+    storedTrap.map((n) => [n.topic, n.mountId]), [['t31', 'trap']]);
+
+  // 刷新后仍在
+  await page.reload();
+  await page.waitForTimeout(300);
+  await page.locator('#trapList .pit[data-topic="t31"] .pit-head').click();
+  await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-fold-head').click();
+  eq('刷新后陷阱笔记仍在（精确 1 条）',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-card').count(), 1);
+  eq('刷新后陷阱笔记标题仍精确',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-card-title').textContent(),
+    '我的结构体对齐版本');
+
+  // 反向断言 1：t31 的陷阱笔记不出现在 t31 的自测题挂载点下
+  await page.goto(PAGE + '#panel=quiz&topic=t31&mode=topic');
+  await page.waitForTimeout(300);
+  eq('题库 t31 只剩 1 道题（交叉验证用的就是同一 topic）',
+    await page.locator('.qnotes .notes-fold').count(), 1);
+  eq('陷阱笔记不出现在同 topic 的自测题挂载点下',
+    await page.locator('.qnotes .notes-card').count(), 0);
+
+  // 在自测题挂载点下再写一条，验证双向隔离
+  const q31 = page.locator('.qnotes').first();
+  await q31.locator('summary').click();
+  await q31.getByText('+ 写一条').click();
+  await q31.locator('.notes-field').first().fill('题目侧的结构体笔记');
+  await q31.locator('.notes-code').fill('sizeof(struct);');
+  await q31.getByText('保存', { exact: true }).click();
+  eq('自测题挂载点保存后出现 1 条笔记', await q31.locator('.notes-card').count(), 1);
+
+  // 反向断言 2：回到陷阱页，t31 陷阱下仍只有自己那条
+  await page.goto(PAGE + '#panel=traps');
+  await page.waitForTimeout(300);
+  await page.locator('#trapList .pit[data-topic="t31"] .pit-head').click();
+  await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-fold-head').click();
+  eq('自测题笔记不出现在同 topic 的陷阱挂载点下',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-card').count(), 1);
+  eq('陷阱悬挂那条仍是陷阱自己的笔记',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-card-title').textContent(),
+    '我的结构体对齐版本');
+
+  // 挂载点专用 id（题库里没有对应题目的陷阱）同样能挂、且不与 t31 串
+  const uoPit = page.locator('#trapList .pit[data-topic="trap-unsigned-overflow"]');
+  eq('无符号溢出那条用的是挂载点专用 id', await uoPit.count(), 1);
+  eq('专用 id 条目一开始没有笔记',
+    await uoPit.locator('.trap-notes .notes-card').count(), 0);
+  await uoPit.locator('.pit-head').click();
+  await uoPit.locator('.trap-notes .notes-fold-head').click();
+  await uoPit.locator('.trap-notes').getByText('+ 写一条').click();
+  await uoPit.locator('.trap-notes .notes-field').first().fill('无符号回绕笔记');
+  await uoPit.locator('.trap-notes .notes-code').fill('unsigned u = UINT_MAX; u + 1u;');
+  await uoPit.locator('.trap-notes').getByText('保存', { exact: true }).click();
+  eq('专用 id 挂载点保存后出现 1 条笔记',
+    await uoPit.locator('.trap-notes .notes-card').count(), 1);
+  eq('专用 id 的笔记不影响 t31 陷阱下的条数',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-card').count(), 1);
+  const storedAll = await page.evaluate(() => JSON.parse(localStorage.getItem('clab.notes.v1')).notes);
+  eq('落盘共 3 条（陷阱 t31 / 题目 t31 / 陷阱专用 id），三条互不覆盖', storedAll.length, 3);
+  eq('三条的 (topic,mountId) 精确',
+    storedAll.map((n) => n.topic + '/' + n.mountId).sort(),
+    ['t31/quiz-explain', 't31/trap', 'trap-unsigned-overflow/trap']);
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {

@@ -17,8 +17,38 @@ export const SCHEMA_VERSION = 1;
 /** 本阶段开放的挂载点。新增挂载点只往这里加，不再散落字符串字面量。 */
 export const MOUNT_IDS = Object.freeze({
   QUIZ_EXPLAIN: "quiz-explain",
-  KMP_STR: "kmp-str"
+  KMP_STR: "kmp-str",
+  TRAP: "trap"
 });
+
+/**
+ * 不在题库 topics 里的「挂载点专用锚点」。
+ *
+ * 有些条目（C 陷阱里的无符号溢出、短路求值、宏括号……）在题库里没有对应题目，
+ * 又不能拿中文标题当关联键——标题一改，用户的笔记就全挂不上了。所以给它们一个
+ * 稳定的英文 id。
+ *
+ * 白名单只放「确实没有对应题目」的条目：题库里已有 t-id 的陷阱必须复用 t-id，
+ * 不要在这里另起一个，否则同一个知识点会被拆成两个笔记抽屉。
+ * 新增条目时同步写进 app/data/traps.js 的 topic 字段；tools/test-core.mjs 有断言
+ * 锁「每条 trap 的 topic 要么是题库 t-id、要么在这张表里」。
+ */
+export const EXTRA_TOPIC_IDS = Object.freeze([
+  "trap-unsigned-overflow",
+  "trap-sign-compare",
+  "trap-short-circuit",
+  "trap-macro-parens",
+  "trap-malloc-check"
+]);
+
+/** 关联键是否合法：题库里的 t-id，或挂载点专用 id。没有题库清单时不做检查（放行）。 */
+export function isKnownTopic(topic, bank) {
+  const t = str(topic).trim();
+  if (!t) return false;
+  const ids = bank && Array.isArray(bank.topics) ? bank.topics.map((x) => x.id) : null;
+  if (!ids) return true;           // 没有题库清单（读旧数据）→ 不校验，别把用户笔记弄丢
+  return ids.indexOf(t) !== -1 || EXTRA_TOPIC_IDS.indexOf(t) !== -1;
+}
 
 const LANGUAGES = ["c", "c++", "text"];
 let idCounter = 0;
@@ -45,8 +75,12 @@ export function validateNote(raw, bank) {
   if (!id) return { error: "缺少 id" };
   const topic = str(raw.topic).trim();
   if (!topic) return { error: id + "：缺少 topic" };
-  const ids = bank && Array.isArray(bank.topics) ? bank.topics.map((t) => t.id) : null;
-  if (ids && ids.indexOf(topic) === -1) return { error: id + "：topic " + topic + " 不在题库里" };
+  // topic 必须是题库 t-id，或挂载点专用 id（EXTRA_TOPIC_IDS）——不认识就拒，
+  // 避免导入后挂不到任何知识点。bank 为 null 时表示「读本地旧数据」，不做题库校验：
+  // 题库改过也不能把用户笔记弄丢（这条与第一阶段一致）。
+  if (bank && !isKnownTopic(topic, bank)) {
+    return { error: id + "：topic " + topic + " 不在题库里" };
+  }
   if (!isIso(raw.createdAt)) return { error: id + "：createdAt 不是合法时间" };
   if (!isIso(raw.updatedAt)) return { error: id + "：updatedAt 不是合法时间" };
   const mountId = raw.mountId === undefined || raw.mountId === null ? "" : str(raw.mountId);

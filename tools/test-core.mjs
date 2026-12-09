@@ -38,11 +38,13 @@ import { topicName } from "../app/core/quiz.js";
 import { formatSummary, parseSummary, findSummary, stripLogPrefix, VERDICTS, SUMMARY_KEYS } from "./summary.mjs";
 import {
   LS_KEY as NOTES_KEY, EXPORTED_AT_KEY, SCHEMA_VERSION, MOUNT_IDS,
+  EXTRA_TOPIC_IDS, isKnownTopic,
   makeId, validateNote, addNote, updateNote, deleteNote, notesForAnchor,
   exportNotes, importNotes, createNotes
 } from "../app/core/notes.js";
 
 import { PITFALLS } from "../app/data/pitfalls.js";
+import { TRAPS } from "../app/data/traps.js";
 import { BOOK, DS_CHAPTERS } from "../app/data/reference.js";
 import { makeStorage } from "./dom-stub.mjs";
 
@@ -1891,8 +1893,8 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
 {
   eq("笔记存储 key 是 clab.notes.v1", NOTES_KEY, "clab.notes.v1");
   eq("导出 schemaVersion 为 1", SCHEMA_VERSION, 1);
-  eq("本阶段两个 mountId", [MOUNT_IDS.QUIZ_EXPLAIN, MOUNT_IDS.KMP_STR],
-    ["quiz-explain", "kmp-str"]);
+  eq("本阶段三个 mountId", [MOUNT_IDS.QUIZ_EXPLAIN, MOUNT_IDS.KMP_STR, MOUNT_IDS.TRAP],
+    ["quiz-explain", "kmp-str", "trap"]);
 
   /* ---- id 唯一性与 updatedAt ---- */
   const ids = new Set();
@@ -1931,6 +1933,63 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   eq("notesForAnchor(t05,'') 不限 mountId 取 B",
     notesForAnchor(c, "t05", "").map((n) => n.id), ["n_b"]);
   eq("notesForAnchor 未知 topic 返回空", notesForAnchor(c, "t99", ""), []);
+
+  /* ---- 第二阶段：C 陷阱挂载点（topic = 题库 t-id 或挂载点专用 id，mountId='trap'） ---- */
+  ok("每条 C 陷阱都带 topic 关联键",
+    TRAPS.every((t) => typeof t.topic === "string" && t.topic.length > 0),
+    JSON.stringify(TRAPS.map((t) => t.topic)));
+  ok("每条陷阱的 topic 都合法（题库 t-id 或 EXTRA_TOPIC_IDS）",
+    TRAPS.every((t) => isKnownTopic(t.topic, bank)),
+    JSON.stringify(TRAPS.filter((t) => !isKnownTopic(t.topic, bank)).map((t) => t.topic)));
+  ok("陷阱 topic 不是中文标题（不得拿标题当关联键）",
+    TRAPS.every((t) => t.topic !== t.title && !/[\u4e00-\u9fa5]/.test(t.topic)),
+    JSON.stringify(TRAPS.map((t) => [t.topic, t.title])));
+  eq("陷阱 topic 两两不重复", new Set(TRAPS.map((t) => t.topic)).size, TRAPS.length);
+  eq("EXTRA_TOPIC_IDS 恰好是那 5 条题库里没有对应题的陷阱",
+    EXTRA_TOPIC_IDS.slice(),
+    ["trap-unsigned-overflow", "trap-sign-compare", "trap-short-circuit", "trap-macro-parens", "trap-malloc-check"]);
+
+  /* 同一 topic 下，trap 与 quiz-explain 两个 mountId 必须互不串门 */
+  const ta = addNote([], { title: "陷阱版", code: "x", topic: "t31", mountId: "trap" },
+    { bank, id: "n_trap_t31", now: t0 });
+  const tb = addNote(ta, { title: "题目版", code: "y", topic: "t31", mountId: "quiz-explain" },
+    { bank, id: "n_quiz_t31", now: t0 });
+  const tc = addNote(tb, { title: "溢出陷阱", code: "z", topic: "trap-unsigned-overflow", mountId: "trap" },
+    { bank, id: "n_trap_uo", now: t0 });
+  eq("notesForAnchor(t31,'trap') 只取陷阱版",
+    notesForAnchor(tc, "t31", "trap").map((n) => n.id), ["n_trap_t31"]);
+  eq("notesForAnchor(t31,'quiz-explain') 只取题目版",
+    notesForAnchor(tc, "t31", "quiz-explain").map((n) => n.id), ["n_quiz_t31"]);
+  eq("notesForAnchor(trap-unsigned-overflow,'trap') 精确只取溢出那条",
+    notesForAnchor(tc, "trap-unsigned-overflow", "trap").map((n) => n.id), ["n_trap_uo"]);
+  eq("挂载点专用 id 不会串到题库 topic 下",
+    notesForAnchor(tc, "trap-unsigned-overflow", "quiz-explain"), []);
+  eq("t31 不限 mountId 时两条都在（trap + quiz）",
+    notesForAnchor(tc, "t31", "").map((n) => n.id).sort(), ["n_quiz_t31", "n_trap_t31"]);
+
+  /* validateNote / importNotes 对陷阱 topic 的口径 */
+  const vTrap = validateNote({
+    id: "n_v", title: "t", topic: "trap-macro-parens", mountId: "trap",
+    createdAt: t0, updatedAt: t0
+  }, bank);
+  ok("挂载点专用 topic 通过校验", !!vTrap.note, JSON.stringify(vTrap));
+  const vBogus = validateNote({
+    id: "n_b", title: "t", topic: "trap-does-not-exist", mountId: "trap",
+    createdAt: t0, updatedAt: t0
+  }, bank);
+  ok("不认识的 trap-* topic 被拒", !vBogus.note && /不在题库里/.test(vBogus.error),
+    JSON.stringify(vBogus));
+  const vNoBank = validateNote({
+    id: "n_old", title: "t", topic: "trap-short-circuit", mountId: "trap",
+    createdAt: t0, updatedAt: t0
+  }, null);
+  ok("读本地旧数据（bank=null）时不做 topic 校验，笔记不丢", !!vNoBank.note);
+  const impTrap = importNotes({ schemaVersion: 1, notes: [
+    { id: "n_i1", title: "陷阱导入", language: "c", code: "x", topic: "t05",
+      mountId: "trap", createdAt: t0, updatedAt: t0 }
+  ] }, [], bank);
+  eq("导入时陷阱 topic 的记录被接受并保留 mountId",
+    impTrap.merged.map((n) => [n.topic, n.mountId]), [["t05", "trap"]]);
 
   /* ---- export / import ---- */
   const exp = exportNotes(c, t1);

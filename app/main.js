@@ -55,12 +55,20 @@ function syncHash(state) {
  */
 const tabs = initTabs((panel) => navigate({ panel: panel }));
 
+/*
+ * 代码笔记：全站共用一个模型实例。
+ * 两个 createNotes 实例各有自己的内存副本，跨挂载点会互相覆盖——所以这里只建一次。
+ * 位置要早于任何挂载点（陷阱 / 自测 / KMP 都要用它），但晚于 bank 装载。
+ */
+const notesModel = createNotes(bank, window.localStorage);
+const notesHooks = { api: notesModel, mount: mountNotesPanel };
+
 initPitfalls();
 initReference();
 const listDemo = initListDemo({ navigate, sync: syncHash });
 const kmp = initKmp();
 const codePanel = initCodePanel(CODE_FILES);
-const traps = initTraps();
+const traps = initTraps({ notes: notesHooks });
 const sortPanel = initSortPanel({ sync: syncHash });
 const treePanel = initTreePanel();
 const graphPanel = initGraphPanel({ sync: syncHash });
@@ -81,19 +89,14 @@ const search = initSearch(
 );
 
 /*
- * 代码笔记：全站共用一个模型实例。
- * 两个 createNotes 实例各有自己的内存副本，跨挂载点会互相覆盖——所以这里只建一次。
+ * 代码笔记的模型实例已在上面（静态面板之前）建好，这里只做自测的挂载接线。
  */
-const notesModel = createNotes(bank, window.localStorage);
 
 const quiz = initQuiz(bank, progress, () => search.invalidate(), {
   navigate,
   syncHash,
   /* 代码笔记：公共模型 + 公共折叠组件；挂载点只调一行。 */
-  notes: {
-    api: notesModel,
-    mount: mountNotesPanel
-  }
+  notes: notesHooks
 });
 const dbg = initDebugPanel(bank);
 

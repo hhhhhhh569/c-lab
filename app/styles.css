@@ -1049,7 +1049,7 @@
   .reco-more { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
 
   /* ---------- 代码笔记（自测解析 / KMP 两处挂载点共用） ---------- */
-  .qnotes, .kmp-notes { margin-top: 12px; }
+  .qnotes, .kmp-notes, .trap-notes { margin-top: 12px; }
   .notes-fold {
     border: 1px solid var(--line);
     border-radius: 8px;
