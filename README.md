@@ -294,7 +294,7 @@ pred = [-1, 0, 0, 1, 3, 4]
 - **两处挂载点**：① 自测每题的解析下方（关联该题的 `topic`，`mountId = quiz-explain`）；② KMP 串格 / 手算表下方的独立卡片（`topic = t41`，`mountId = kmp-str`，不嵌进单步执行器）。折叠区用 `<details>`，不写 hash、不占用路由。
 - **一条笔记的字段**：`id / title / language / code / topic / mountId(可选) / createdAt / updatedAt`；导出文件再包一层 `schemaVersion: 1` 与 `exportedAt`。关联键复用题库已有的 `t01…t48`，不从中文标题猜。
 - **存哪**：localStorage 单 key `clab.notes.v1`，整包 JSON；全站共用一个模型实例。写入失败（`QuotaExceededError` 等）会在笔记卡片上显示**可见错误提示**，并且不动已有的那份数据——不像老进度那样静默吞异常。
-- **真正的备份是导出 JSON**：点「导出 JSON」下载一个文件（file:// 双击场景下也能用——实测要由真实点击触发；脚本自动点击不产生下载事件）；「导入 JSON」会校验字段、按 `updatedAt` 处理重复 id、把非法 `topic` 的记录列出来告诉你为什么拒。有笔记但从没导出过时会显示提醒。
+- **真正的备份是导出 JSON**：点「导出 JSON」下载一个文件（file:// 双击场景下也能用——实测要由真实点击触发；脚本自动点击不产生下载事件），导出按钮下方会显示上次导出时间（从没导出过且已有笔记时给提醒）。「导入 JSON」是**两段式**：先校验字段、按 `updatedAt` 处理重复 id、把非法 `topic` 的记录逐条列出，给你一份「当前 N 条 → 合并后 M 条、拒绝 K 条」的预览；点「确认导入」才真正写入，取消则一个字节都不动。
 - **公共组件**：`app/ui/notes-panel.js`，挂载点只调一行 `mountNotesPanel(host, anchor, api)`；纯逻辑在 `app/core/notes.js`。后续阶段会把它接到 C 陷阱条目、链表 / 排序 / 图的可视化步骤上，页面不另起一套。
 
 ## 教材章节与页码

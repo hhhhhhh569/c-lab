@@ -43,6 +43,8 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
   host.appendChild(details);
 
   let editing = null;
+  /* 导入预览：{merged, rejected, fileName}；只有用户点「确认导入」才写盘。 */
+  let importPreview = null;
 
   function visibleNotes() { return notesApi.notesForAnchor(topic, mountId); }
 
@@ -164,22 +166,70 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      let r;
       try {
-        r = notesApi.importNotes(String(reader.result));
+        /* 只预览，不写盘：UI 先展示摘要，用户确认后再 commit。 */
+        const r = notesApi.importNotes(String(reader.result));
+        importPreview = { merged: r.merged, rejected: r.rejected, fileName: file.name };
         clearError();
-        notify();
+        editing = null;
         render();
-        if (r.rejected.length) {
-          showError("导入完成，但拒绝 " + r.rejected.length + " 条：" +
-            r.rejected.map((x) => (x.id ? x.id + " " : "") + x.reason).join("；"));
-        }
       } catch (e) {
         showError("导入失败：" + String(e && e.message || e));
       }
     };
     reader.onerror = () => showError("读取文件失败");
     reader.readAsText(file);
+  }
+
+  function confirmImport() {
+    if (!importPreview) return;
+    try {
+      notesApi.saveNotes(importPreview.merged);   // 唯一写盘点，失败抛错由这里接住
+      const n = importPreview.rejected.length;
+      importPreview = null;
+      clearError();
+      notify();
+      render();
+      showError("导入完成" + (n ? "，拒绝 " + n + " 条" : "") + "。");
+    } catch (e) {
+      showError("确认导入失败：" + (e && e.name ? e.name + " — " : "") + String(e && e.message || e) +
+        "。现有笔记没有被改动。");
+    }
+  }
+
+  function cancelImport() {
+    importPreview = null;
+    clearError();
+    render();
+  }
+
+  function importPreviewBox() {
+    const p = importPreview;
+    const box = el("div", "notes-import-preview");
+    const before = notesApi.notes.length;
+    const after = p.merged.length;
+    box.appendChild(el("p", "notes-import-title",
+      "导入预览：" + p.fileName + "（不会立即覆盖现有笔记）"));
+    box.appendChild(el("p", "notes-import-summary",
+      "当前 " + before + " 条 → 合并后 " + after + " 条；拒绝 " + p.rejected.length + " 条。"));
+    if (p.rejected.length) {
+      const ul = el("ul", "notes-import-rejects");
+      p.rejected.forEach((x) => {
+        ul.appendChild(el("li", "", (x.id ? x.id + "：" : "") + x.reason));
+      });
+      box.appendChild(ul);
+    }
+    const row = el("div", "notes-editor-row");
+    const yes = el("button", "btn", "确认导入");
+    yes.type = "button";
+    yes.addEventListener("click", confirmImport);
+    const no = el("button", "btn ghost", "取消");
+    no.type = "button";
+    no.addEventListener("click", cancelImport);
+    row.appendChild(yes);
+    row.appendChild(no);
+    box.appendChild(row);
+    return box;
   }
 
   function render() {
@@ -207,6 +257,11 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
     bar.appendChild(exp);
     bar.appendChild(impLabel);
     body.appendChild(bar);
+
+    if (importPreview) {
+      body.appendChild(importPreviewBox());
+      return;
+    }
 
     const last = notesApi.lastExportedAt();
     if (!last && list.length > 0) {

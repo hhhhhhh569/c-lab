@@ -240,12 +240,15 @@ export function createNotes(bank, storage, opts) {
       return obj;
     },
 
+    /*
+     * 导入只做**预览**：返回 {merged, rejected}，绝不写盘。
+     * 写盘的时机由 UI 决定——先展示合并/拒绝摘要，用户点「确认导入」后
+     * 再调 saveNotes(preview.merged)。这样误点导入不会覆盖已有笔记。
+     * 纯函数 importNotes 的语义不变（照样返回 {merged, rejected}），
+     * core 断言测的是纯函数；这里只是不给它接 commit。
+     */
     importNotes(json) {
-      const r = importNotes(json, state, bank, nowFn());
-      if (r.merged.length !== state.length || JSON.stringify(r.merged) !== JSON.stringify(state)) {
-        commit(r.merged);
-      }
-      return r;
+      return importNotes(json, state, bank, nowFn());
     },
 
     lastExportedAt() {

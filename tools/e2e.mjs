@@ -1192,6 +1192,8 @@ try {
   await page.evaluate(() => window.localStorage.removeItem("clab.notes.v1"));
   await page.reload();   // 必须真刷新：goto 同一 URL 不会重跑脚本，内存模型还是旧的 3 条
   await page.waitForTimeout(250);
+  // 确认按钮在折叠区里，必须先展开 <details> 才能真实点击
+  await page.locator(".qnotes").first().locator("summary").click();
   const importPayload = JSON.stringify({
     schemaVersion: 1,
     exportedAt: "2026-12-09T05:00:00.000Z",
@@ -1213,12 +1215,23 @@ try {
     inp.dispatchEvent(new Event("change", { bubbles: true }));
   }, importPayload);
   await page.waitForTimeout(300);
+  // 导入先预览、不自动写盘：此时 localStorage 里还是清空后的空
+  eq("导入预览阶段没有写盘", await page.evaluate(() => localStorage.getItem("clab.notes.v1")), null);
+  ok("导入预览显示合并/拒绝摘要",
+    (await page.locator(".qnotes .notes-import-summary").first().textContent()).indexOf("拒绝 1 条") !== -1,
+    await page.locator(".qnotes .notes-import-summary").first().textContent());
+  ok("导入预览逐条列出被拒原因（t99）",
+    (await page.locator(".qnotes .notes-import-rejects").first().textContent()).indexOf("t99") !== -1,
+    await page.locator(".qnotes .notes-import-rejects").first().textContent());
+  // 用户点「确认导入」才写盘
+  await page.locator(".qnotes").first().locator("button", { hasText: "确认导入" }).click();
+  await page.waitForTimeout(150);
   const storedAfterImport = await page.evaluate(() => JSON.parse(localStorage.getItem("clab.notes.v1")).notes);
-  eq("导入后只有 1 条笔记（重复 id 取新，非法 topic 被拒）", storedAfterImport.length, 1);
+  eq("确认导入后只有 1 条笔记（重复 id 取新，非法 topic 被拒）", storedAfterImport.length, 1);
   eq("导入的重复 id 取了 updatedAt 更新的那条",
     [storedAfterImport[0].id, storedAfterImport[0].title], ["n_imp", "导入的新版本"]);
-  ok("导入拒绝时在页面上显示原因",
-    (await page.locator(".qnotes .notes-error").first().textContent()).indexOf("t99") !== -1,
+  ok("确认导入后显示完成提示",
+    (await page.locator(".qnotes .notes-error").first().textContent()).indexOf("导入完成") !== -1,
     await page.locator(".qnotes .notes-error").first().textContent());
 
   // 配额满：**真的**把 localStorage 写满（上一轮实测 Edge file:// 下配额约 5 MiB），
@@ -1246,7 +1259,10 @@ try {
   ok("真的把 localStorage 填到字节级写满（32 字节探测都抛 QuotaExceededError）",
     fillInfo.lastErr === "QuotaExceededError" && fillInfo.probe === "QuotaExceededError",
     JSON.stringify(fillInfo));
-  await page.locator(".qnotes").first().locator("summary").click();
+  // 折叠区已由导入段展开，这里只在仍关闭时打开（open 属性在 <details> 上，不在 .qnotes 容器上）
+  if (!(await page.locator(".qnotes").first().locator("details").evaluate((n) => n.open))) {
+    await page.locator(".qnotes").first().locator("summary").click();
+  }
   await page.locator(".qnotes").first().locator("button", { hasText: "+ 写一条" }).click();
   await page.locator(".qnotes").first().locator(".notes-field").first().fill("配额满的新笔记");
   await page.locator(".qnotes").first().locator(".notes-code").fill("x");

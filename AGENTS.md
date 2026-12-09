@@ -1,7 +1,7 @@
 # AGENTS.md — c-lab 交接约定
 
 > 给接手的 AI / 未来的自己看。**先读完这一页再动手。**
-> 最后更新：2026-12-09（代码笔记第一阶段：自测解析 + KMP 两处挂载点；公共组件 notes-panel；导出/导入 JSON；基准 238）
+> 最后更新：2026-12-09（代码笔记第一阶段：自测解析 + KMP 两处挂载点；公共组件 notes-panel；导出/导入 JSON；导入改为先预览后确认；基准 241）
 
 ## 一句话
 
@@ -38,11 +38,11 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
   # CI 结论：/repos/hhhhhhh569/c-lab/actions/runs?per_page=1 → status=completed 且 conclusion=success
   ```
   > 这里刻意**不留任何 sha / run id 快照**：只要写下它们，下一次提交就会让它们指向「上一版」，读的人反而要多一步去怀疑。取数一律走上面两条命令。
-- **产物**：`index.html` 253245 字节，源码指纹 `f9ad19884307243c6b25a2ccb2254b63`（49 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
+- **产物**：`index.html` 254581 字节，源码指纹 `f0cc8a1385351a3a35d96e1e98d6e0c4`（49 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
 - **排序页**：**6 种算法全部可用**——冒泡 / 简单选择 / 直接插入 / 快速 / 二路归并 / 堆排序。下拉 6 项、对比表 6 行，全部走同一套单步执行器（柱状图 + 伪代码当前行高亮 + 比较/交换写入计数 + hash 复原）
 - **图页**：**三种算法（BFS / DFS / Dijkstra）+ 邻接矩阵 / 邻接表两种表示法**，三种算法**共用同一套执行器**（同一个步骤数组、同一组单步/自动/暂停按钮、同一个伪代码高亮区）——不是给 Dijkstra 另起一套播放器。固定 6 结点图（边 `0-1,0-2,1-3,2-3,3-4,4-5`，本轮明确**未改**），坐标写死不做力导向；邻接点按编号升序访问、DFS 用递归 BFS 用队列，两条约定写在 `app/core/graph.js` 头部注释里并被断言锁死。BFS 从 0 出发 = `[0,1,2,3,4,5]`、DFS = `[0,1,3,2,4,5]`（精确到序列，不是「访问过」）。Dijkstra 的边权在 `app/data/graph.js` 的 `weights`（`0-1=4,0-2=10,1-3=5,2-3=1,3-4=3,4-5=1`，无向；权重表里的 `1-2=2` 因示例图没有这条边而未落地）；从 0 出发 **dist=`[0,4,10,9,12,13]`、pred=`[-1,0,0,1,3,4]`、路径 `0→1→3→4→5`**。步骤数组每步带 当前结点/已访问(或已确定)序列/队列或递归栈/高亮边/伪代码行号，Dijkstra 另带 `settled/dist/pred`；单步、自动播放（再点即暂停）、回到开头；矩阵与表的对应行/桶随当前结点高亮；Dijkstra 下结点旁实时显示 dist、边中点显示权重、正在松弛的边高亮。hash 四字段 `gstart/galgo/grep/gstep` 全走 `router.go`，刷新可复原（`galgo=dijkstra` 是合法深链）
-- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 238`，实际跑出 **238** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
-- **代码笔记第一阶段**：`app/core/notes.js`（纯函数，`clab.notes.v1` 单 key 整包 JSON，写入失败抛错不吞）、`app/ui/notes-panel.js`（公共折叠组件，各挂载点只调一行）。两个挂载点：自测每题解析下（`topic=q.topic`、`mountId=quiz-explain`）与 KMP 串格下方（`topic=t41`、`mountId=kmp-str`）。关联键复用题库 t-id；存储全站共用一个 `createNotes` 实例（`window.__clab.notes`）。导出走 `Blob + URL.createObjectURL + <a download>`——**实测 file:// 下必须由真实点击触发**；页面加载时脚本自动 click 不产生 download 事件。导入校验 schemaVersion/字段/topic，重复 id 按 updatedAt 取新、非法 topic 进 rejected 并显示原因。配额满：`saveNotes` 抛错、UI 显示可见提示、已有笔记整包不动（E2E 用字节级写满实测）。**下一阶段再做 C 陷阱 / 可视化步骤挂载点，本轮未碰。**
+- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 241`，实际跑出 **241** 条断言。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
+- **代码笔记第一阶段**：`app/core/notes.js`（纯函数，`clab.notes.v1` 单 key 整包 JSON，写入失败抛错不吞）、`app/ui/notes-panel.js`（公共折叠组件，各挂载点只调一行）。两个挂载点：自测每题解析下（`topic=q.topic`、`mountId=quiz-explain`）与 KMP 串格下方（`topic=t41`、`mountId=kmp-str`）。关联键复用题库 t-id；存储全站共用一个 `createNotes` 实例（`window.__clab.notes`）。导出走 `Blob + URL.createObjectURL + <a download>`——**实测 file:// 下必须由真实点击触发**；页面加载时脚本自动 click 不产生 download 事件。导入校验 schemaVersion/字段/topic，重复 id 按 updatedAt 取新、非法 topic 进 rejected 并显示原因；**导入是两段式**——`notesApi.importNotes(json)` 只返回预览 `{merged, rejected}` 不写盘，UI 展示合并/拒绝摘要，用户点「确认导入」才 `saveNotes(merged)`（误点导入不会覆盖已有笔记）。配额满：`saveNotes` 抛错、UI 显示可见提示、已有笔记整包不动（E2E 用字节级写满实测）。**下一阶段再做 C 陷阱 / 可视化步骤挂载点，本轮未碰。**
 - **本轮注意**：基准已从仓库根迁到 `tools/`；根目录若再冒出 `e2e-baseline.json` 会被 `check-baseline.mjs` 直接判红（两份基准等于没有基准）
 - **图页的三个断言口径**：① 访问序列必须**逐项精确比对**（`[0,1,2,3,4,5]` / `[0,1,3,2,4,5]`），不接受「访问过」这类模糊断言；② 除从 0 出发外，另有「从叶子 5 出发」与「7 结点含孤立点 6 号」两组用例（孤立点从它出发只能访问它自己，从 0 出发则永远到不了它）。改 `app/core/graph.js` 的遍历顺序或数据里的边，这几条会立刻红——它们就是用来锁「实现与注释一致」的；
   ③ 「两种表示法互斥显示」不能只查类名：`tools/e2e.mjs` 里查浏览器算出的 `getComputedStyle(...).display` 与 `offsetParent`，断言「恰好一个占版面」，并做过反向验证（临时移除隐藏逻辑 → 该组断言 5 条全红、`verdict=fail`；恢复后全绿）
@@ -56,6 +56,7 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 | 原因 | WSL 的 bash 里 `node` 是 Linux 版，看不到 Windows 盘符下的 Edge；反向调 `node.exe` 报 `Exec format error` | 下载 chromium，`CLAB_REQUIRE_E2E=1` 强制真跑 |
 | 要验 E2E | 必须在 Windows 侧 `node tools/e2e.mjs` | 无需额外操作 |
 | 根目录的 `CON` | 仓库根 `CON` 为 **35 字节普通文件（非字符设备）**；`ls -la` 显示 `crw-rw-rw- ... 0` 是 **Windows 设备名解析假象**，真实元数据需用 `\\?\` 前缀读取。已加入 `.gitignore`，**未跟踪**，不影响构建 / CI / clone | **不存在**（从未入库，CI 的 checkout 里没有这个文件） |
+| `file://` 下 `<a download>` 的触发方式 | **脚本自动 `click()` 不触发下载**——Edge headless 与 headed 均实测如此（blob: 与 data: 都试过）；必须由**真实用户点击**按钮才产生 download 事件。代码笔记的导出按钮与 E2E 都按真实点击做 | 同上（`<a download>` 本身行为一致，脚本自动点击同样不可靠）；E2E 必须用 `page.click()` 真实点击并 `waitForEvent("download")` |
 
 **关于根目录的 `CON`**：Windows 把 `CON` 当控制台设备名，所以**直接用 `ls` / `cat` / `Get-Item` 访问这个路径会被设备名劫持**——`ls -la` 报的是设备属性（`crw-rw-rw- ... 0`，看着像 0 字节字符设备），`cat`/`head` 则会一直阻塞到超时。**这不是文件损坏，是路径解析**：要拿真实元数据和内容，必须用扩展路径前缀 `\\?\<绝对路径>\CON`（实测由此得到：35 字节、普通文件、内容一行 `Username for 'https://github.com': `）。成因是本机早前某次 `git push` 卡在交互式凭据提示时，输出被重定向到了 `CON`（`D:\c-lab\CON` 是同一份内容的另一处残留）。**处置：先加进 `.gitignore`（连同类设备名 `CON/PRN/AUX/NUL` 一起，防止下次再被重定向生成时污染 `git status`），随后用 `\\?\` 前缀把这个 35 字节删掉**——它只是一句固定提示语，不含用户名/密码/token，没有保留价值；而留着它反而会让每一次按名字访问的工具都被设备名劫持（读挂住、或读到控制台而不是文件）。删掉文件、保留忽略规则：规则防复发，文件不留隐患。它从未入库，所以删除不影响 clone / 构建 / CI。
 
@@ -67,7 +68,7 @@ CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `
 - **paths-ignore**：只有 `'*.md'`（根目录）与 `'LICENSE'`。**不要改成 `'**/*.md'`**——指纹对 `app/core`、`c-src` 等目录是递归且不按扩展名过滤的，`app/core/notes.md` 这类文件**会**进指纹；用 `**/*.md` 会制造「改了被指纹的文件却不跑 CI」的盲区。文档与源码混在同一个 push 里时不会跳过（需全部命中才跳过）。
 - **缓存**：`setup-node` 的 `cache: npm` 覆盖 `node_modules`（约 21 MB）；`actions/cache` 单独缓 `~/.cache/ms-playwright`（约 325 MiB）。浏览器缓存的 key 用**从 `package-lock.json` 读出的 playwright-core 精确版本**，**不用 lock 文件哈希**——完整版 playwright 是 `--no-save` 现装的、不在 lock 里，lock 不变时它仍可能升版并要求另一个 chromium 修订号，lock 哈希会「命中」错的目录。缓存的收益只在下浏览器那一段：实测下载 8s → 0s；`--with-deps` 的 apt 段（3–78s，随镜像速度波动）不受缓存影响，必须保留，否则缺系统库会变成随机红。
 - **分支限定**：只有 `deploy` 限 `main`。`verify` / `build` **不限**——PR 也要过全量校验与逐字节产物比对，收窄到 main 等于让 PR 合并前不受任何检查。
-- 三个 job 在 `github.com/hhhhhhh569/c-lab/actions` 里看；断言数闸门现为 `238`。
+- 三个 job 在 `github.com/hhhhhhh569/c-lab/actions` 里看；断言数闸门现为 `241`。
 
 ### 本机跑 `verify.sh` 的 TMPDIR 陷阱（2026-12-08 记）
 

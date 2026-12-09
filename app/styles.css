@@ -1106,3 +1106,12 @@
   .notes-warn { color: var(--warn); font-size: 12px; margin: 4px 0 8px; }
   .notes-meta { color: var(--muted); font-size: 11.5px; margin: 4px 0 8px; }
   .notes-empty { color: var(--muted); font-size: 12px; margin: 6px 0 0; line-height: 1.7; }
+
+  /* ---------- 导入预览（先摘要、用户确认才写盘） ---------- */
+  .notes-import-preview {
+    border: 1px solid #2b4a70; border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: var(--bg);
+  }
+  .notes-import-title { font-size: 13px; font-weight: 600; margin: 0 0 6px; color: var(--accent); }
+  .notes-import-summary { font-size: 12px; color: var(--text); margin: 0 0 6px; line-height: 1.7; }
+  .notes-import-rejects { margin: 4px 0 8px; padding-left: 18px; color: var(--warn); font-size: 11.5px; line-height: 1.7; }
