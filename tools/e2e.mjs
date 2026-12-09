@@ -1385,6 +1385,19 @@ try {
     storedAll.map((n) => n.topic + '/' + n.mountId).sort(),
     ['t31/quiz-explain', 't31/trap', 'trap-unsigned-overflow/trap']);
 
+  // 反向断言 3：KMP 挂载点（topic=t41, mountId=kmp-str）也不该看到陷阱的任何笔记
+  await page.goto(PAGE + '#panel=kmp');
+  await page.waitForTimeout(300);
+  eq('KMP 挂载点存在且看不到陷阱笔记',
+    await page.locator('#kmpNotes .notes-fold').count(), 1);
+  eq('KMP 挂载点下笔记数为 0（陷阱 3 条一条都没串过去）',
+    await page.locator('#kmpNotes .notes-card').count(), 0);
+  await page.reload();
+  await page.waitForTimeout(300);
+  await page.locator('#kmpNotes .notes-fold-head').click();
+  eq('刷新后 KMP 挂载点仍是 0 条（不是内存残留造成的假隔离）',
+    await page.locator('#kmpNotes .notes-card').count(), 0);
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {

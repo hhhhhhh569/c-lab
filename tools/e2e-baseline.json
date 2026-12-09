@@ -7,8 +7,8 @@
     "校验：tools/check-baseline.mjs 拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 做双向比较——低于基准失败，高于基准只提示、不自动改。"
   ],
-  "minCases": 262,
-  "minE2ECases": 262,
+  "minCases": 265,
+  "minE2ECases": 265,
   "updatedAt": "2026-12-09",
   "history": [
     {
@@ -60,6 +60,11 @@
       "date": "2026-12-09",
       "minCases": 262,
       "note": "代码笔记第二阶段：C 陷阱 8 条各挂一个「我的版本」（topic=t-id 或 trap-* 专用 id，mountId=trap），刷新持久化 + 与 quiz/kmp 双向隔离"
+    },
+    {
+      "date": "2026-12-09",
+      "minCases": 265,
+      "note": "代码笔记第二阶段：C 陷阱 8 条挂「我的版本」（topic=t-id 或 trap-* 专用 id，mountId=trap），刷新持久化 + 与 quiz/kmp 双向隔离"
     }
   ]
 }
