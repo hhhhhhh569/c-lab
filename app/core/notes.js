@@ -175,6 +175,73 @@ export function notesForAnchor(notes, topic, mountId) {
     n.topic === topic && (!mountId || n.mountId === mountId));
 }
 
+/**
+ * 聚合：按 topic 或 mountId 分组，供「全局笔记抽屉」集中查看。
+ *
+ * 纯函数，不碰 DOM——分组结果是可断言的（每组 key 与 count 精确等于手算值），
+ * 抽屉只负责把这份结果画出来。放在 core 而不是 ui，是为了让「分组对不对」
+ * 能在不起浏览器的情况下被锁住；抽屉的排序/过滤若写在 DOM 里，就只能靠肉眼看。
+ *
+ * 约定：
+ *   - 组按 key 升序（key 为字符串；空 mountId 记作 ""，排最前）——同一份数据
+ *     永远得到同一个顺序，测试与 E2E 才能精确比对，而不是「顺序看起来对」；
+ *   - 组内按 updatedAt 倒序（最近改过的在前），时间相同则保持输入顺序（稳定排序）；
+ *   - 非数组输入返回空数组，不抛错（读坏数据的路径不该阻断整页）。
+ *
+ * @param {Array} notes 笔记数组
+ * @param {"topic"|"mountId"} [by] 分组键，缺省 topic；未知值回落到 topic
+ * @returns {Array<{key:string, count:number, notes:Array}>}
+ */
+export function groupNotes(notes, by) {
+  const key = by === "mountId" ? "mountId" : "topic";
+  const list = Array.isArray(notes) ? notes : [];
+  const buckets = new Map();
+  list.forEach((n) => {
+    const k = str(n && n[key]);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(n);
+  });
+  return Array.from(buckets.keys()).sort().map((k) => {
+    // slice() 后再排：不能原地改调用方传进来的数组（core 的纯函数约定）
+    const arr = buckets.get(k).slice();
+    /*
+     * 组内按 updatedAt 倒序。用普通字符串比较而不是 localeCompare：
+     * ISO 8601 时间戳的字典序就是时间序，而 localeCompare 的结果依赖运行环境
+     * 的 locale（中文环境里数字/标点的排序规则不同），那会让「同一份数据在
+     * 本机与 CI 得到同一顺序」这条不成立。相等时返回 0 保持输入顺序（sort 稳定）。
+     */
+    arr.sort((a, b) => {
+      const x = str(a && a.updatedAt);
+      const y = str(b && b.updatedAt);
+      return x === y ? 0 : (x < y ? 1 : -1);
+    });
+    return { key: k, count: arr.length, notes: arr };
+  });
+}
+
+/**
+ * 抽屉里的全文搜索：匹配 title / code / topic / mountId。
+ *
+ * - 大小写不敏感、前后空白忽略；
+ * - 空查询返回全部（副本），便于「清空搜索 = 回到全量」；
+ * - 只做包含匹配，不做模糊/分词：用户搜的是自己写过的词，包含就够，
+ *   而且「命中集精确等于手算值」这条才测得出来。
+ *
+ * @param {Array} notes 笔记数组
+ * @param {string} query 搜索词
+ * @returns {Array} 命中的笔记（保持输入顺序）
+ */
+export function searchNotes(notes, query) {
+  const list = Array.isArray(notes) ? notes : [];
+  const q = str(query).trim().toLowerCase();
+  if (!q) return list.slice();
+  return list.filter((n) => {
+    if (!n) return false;
+    return [n.title, n.code, n.topic, n.mountId].some((v) =>
+      str(v).toLowerCase().indexOf(q) !== -1);
+  });
+}
+
 /** 导出：文件级 schemaVersion + exportedAt，正文就是当前笔记数组。 */
 export function exportNotes(notes, now) {
   return {

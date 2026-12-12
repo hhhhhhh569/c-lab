@@ -1,7 +1,7 @@
 # AGENTS.md — c-lab 交接约定
 
 > 给接手的 AI / 未来的自己看。**先读完这一页再动手。**
-> 最后更新：2026-12-09（代码笔记第二阶段：C 陷阱 8 条全部挂上「我的版本」；陷阱 topic 映射 t-id / trap-* 专用 id；基准 265）
+> 最后更新：2026-12-12（代码笔记第三阶段：全局笔记抽屉「A 薄壳」——聚合 / 搜索 / 统一导出导入 / 页签级跳转；「还没导出过」警告收敛到抽屉；基准 314）
 
 ## 一句话
 
@@ -31,19 +31,21 @@ C 语言与数据结构**练习**台：易错点对照 + 选择题自测 + 可�
 
 ## 当前状态
 
-- **已完成阶段**：P0 练习闭环 → P1 单文件拆分与构建链 → P2 可视化（链表 / KMP / 树 / C 陷阱 / 改错练习）→ P3 排序可视化（6 算法）→ P4 图遍历可视化（BFS / DFS）→ P5 图最短路可视化（Dijkstra）→ P6 代码笔记第一阶段（自测解析 + KMP 两处挂载点）→ **P7 代码笔记第二阶段（C 陷阱 8 条全部挂载）**
+- **已完成阶段**：P0 练习闭环 → P1 单文件拆分与构建链 → P2 可视化（链表 / KMP / 树 / C 陷阱 / 改错练习）→ P3 排序可视化（6 算法）→ P4 图遍历可视化（BFS / DFS）→ P5 图最短路可视化（Dijkstra）→ P6 代码笔记第一阶段（自测解析 + KMP 两处挂载点）→ P7 代码笔记第二阶段（C 陷阱 8 条全部挂载）→ **P8 代码笔记第三阶段（全局笔记抽屉：聚合 / 搜索 / 统一导出导入 / 页签级跳转）**
 - **当前 commit / CI**：**不在此处硬编码**——commit sha 与 run id 会因「提交这份文档」本身而过期。现查：
   ```bash
   git -C <repo> log -1 --oneline          # 或 GitHub API: /repos/hhhhhhh569/c-lab/commits?per_page=1
   # CI 结论：/repos/hhhhhhh569/c-lab/actions/runs?per_page=1 → status=completed 且 conclusion=success
   ```
   > 这里刻意**不留任何 sha / run id 快照**：只要写下它们，下一次提交就会让它们指向「上一版」，读的人反而要多一步去怀疑。取数一律走上面两条命令。
-- **产物**：`index.html` 255244 字节，源码指纹 `f5614ecf5ddd8d85626086d09c902b64`（49 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
+- **产物**：`index.html` 267736 字节，源码指纹 `3cccce297a086af7ce118ad901da43f0`（51 个参与构建的源文件）。此值与源码绑定，只要没改 `app/`、`data/`、`c-src/`、`package.json`、`vite.config.js` 就不会变，可用 `node tools/check-build.mjs` 复核。
 - **排序页**：**6 种算法全部可用**——冒泡 / 简单选择 / 直接插入 / 快速 / 二路归并 / 堆排序。下拉 6 项、对比表 6 行，全部走同一套单步执行器（柱状图 + 伪代码当前行高亮 + 比较/交换写入计数 + hash 复原）
 - **图页**：**三种算法（BFS / DFS / Dijkstra）+ 邻接矩阵 / 邻接表两种表示法**，三种算法**共用同一套执行器**（同一个步骤数组、同一组单步/自动/暂停按钮、同一个伪代码高亮区）——不是给 Dijkstra 另起一套播放器。固定 6 结点图（边 `0-1,0-2,1-3,2-3,3-4,4-5`，本轮明确**未改**），坐标写死不做力导向；邻接点按编号升序访问、DFS 用递归 BFS 用队列，两条约定写在 `app/core/graph.js` 头部注释里并被断言锁死。BFS 从 0 出发 = `[0,1,2,3,4,5]`、DFS = `[0,1,3,2,4,5]`（精确到序列，不是「访问过」）。Dijkstra 的边权在 `app/data/graph.js` 的 `weights`（`0-1=4,0-2=10,1-3=5,2-3=1,3-4=3,4-5=1`，无向；权重表里的 `1-2=2` 因示例图没有这条边而未落地）；从 0 出发 **dist=`[0,4,10,9,12,13]`、pred=`[-1,0,0,1,3,4]`、路径 `0→1→3→4→5`**。步骤数组每步带 当前结点/已访问(或已确定)序列/队列或递归栈/高亮边/伪代码行号，Dijkstra 另带 `settled/dist/pred`；单步、自动播放（再点即暂停）、回到开头；矩阵与表的对应行/桶随当前结点高亮；Dijkstra 下结点旁实时显示 dist、边中点显示权重、正在松弛的边高亮。hash 四字段 `gstart/galgo/grep/gstep` 全走 `router.go`，刷新可复原（`galgo=dijkstra` 是合法深链）
-- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 265`，实际跑出 **265** 条断言（第二阶段新增 24 条）。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
+- **E2E 基准**：`tools/e2e-baseline.json` 的 `minCases = 314`，实际跑出 **314** 条断言（第三阶段新增 49 条）。只升不降，由 `tools/check-baseline.mjs` 守卫、`tools/test-baseline-guard.mjs` 反向验证；**双向比较**（低于基准红灯 / 高于基准只 `HINT` 不自动改）在 `tools/baseline.mjs`，由 `tools/test-baseline-gate.mjs` 跑真 E2E 反向验证
 - **代码笔记第一阶段**：`app/core/notes.js`（纯函数，`clab.notes.v1` 单 key 整包 JSON，写入失败抛错不吞）、`app/ui/notes-panel.js`（公共折叠组件，各挂载点只调一行）。两个挂载点：自测每题解析下（`topic=q.topic`、`mountId=quiz-explain`）与 KMP 串格下方（`topic=t41`、`mountId=kmp-str`）。关联键复用题库 t-id；存储全站共用一个 `createNotes` 实例（`window.__clab.notes`）。导出走 `Blob + URL.createObjectURL + <a download>`——**实测 file:// 下必须由真实点击触发**；页面加载时脚本自动 click 不产生 download 事件。导入校验 schemaVersion/字段/topic，重复 id 按 updatedAt 取新、非法 topic 进 rejected 并显示原因；**导入是两段式**——`notesApi.importNotes(json)` 只返回预览 `{merged, rejected}` 不写盘，UI 展示合并/拒绝摘要，用户点「确认导入」才 `saveNotes(merged)`（误点导入不会覆盖已有笔记）。配额满：`saveNotes` 抛错、UI 显示可见提示、已有笔记整包不动（E2E 用字节级写满实测）。
-- **代码笔记第二阶段（本轮）**：C 陷阱 8 条全部挂上「我的版本」。`app/ui/traps.js` 的 `trapBody(t, notes)` 在「记忆点」之后追加 `.trap-notes` 容器并调 `mountNotesPanel(host, {topic, mountId: MOUNT_IDS.TRAP, title}, api)`——第三处挂载点只有这一个实例，`initTraps({notes})` 由 `main.js` 注入 `{api: notesModel, mount: mountNotesPanel}`。**`trapBody` 是唯一渲染入口**（陷阱专题页 `#panel-traps` 与搜索命中 `#panel-traps` 都走它，首页 pitfalls 是另一套 `PITFALLS` 数据 + `initPitfalls`，与 `TRAPS` 无关，没有被漏掉的第二处）。`mountId` 常量 `'trap'` 加在 `app/core/notes.js` 的 `MOUNT_IDS.TRAP`。关联键在 `app/data/traps.js` 每条加 `topic` 字段：复用题库 t-id 的三条（结构体对齐 `t31`、数组退化 `t21`、`i++`/`++i` 求值 `t05`），题库里没有对应题的 5 条用 `app/core/notes.js` 的 `EXTRA_TOPIC_IDS` 白名单（`trap-unsigned-overflow` / `trap-sign-compare` / `trap-short-circuit` / `trap-macro-parens` / `trap-malloc-check`）。`validateNote` 的 topic 校验改成「题库 t-id **或** EXTRA_TOPIC_IDS」，`bank=null`（读旧数据）照旧不校验。`<details>` 折叠态不写 hash；`.pit` 上有 `data-topic` 供 E2E 稳定定位（标题会改，topic 不会）。
+- **代码笔记第二阶段**：C 陷阱 8 条全部挂上「我的版本」。`app/ui/traps.js` 的 `trapBody(t, notes)` 在「记忆点」之后追加 `.trap-notes` 容器并调 `mountNotesPanel(host, {topic, mountId: MOUNT_IDS.TRAP, title}, api)`——第三处挂载点只有这一个实例，`initTraps({notes})` 由 `main.js` 注入 `{api: notesModel, mount: mountNotesPanel}`。**`trapBody` 是唯一渲染入口**（陷阱专题页 `#panel-traps` 与搜索命中 `#panel-traps` 都走它，首页 pitfalls 是另一套 `PITFALLS` 数据 + `initPitfalls`，与 `TRAPS` 无关，没有被漏掉的第二处）。`mountId` 常量 `'trap'` 加在 `app/core/notes.js` 的 `MOUNT_IDS.TRAP`。关联键在 `app/data/traps.js` 每条加 `topic` 字段：复用题库 t-id 的三条（结构体对齐 `t31`、数组退化 `t21`、`i++`/`++i` 求值 `t05`），题库里没有对应题的 5 条用 `app/core/notes.js` 的 `EXTRA_TOPIC_IDS` 白名单（`trap-unsigned-overflow` / `trap-sign-compare` / `trap-short-circuit` / `trap-macro-parens` / `trap-malloc-check`）。`validateNote` 的 topic 校验改成「题库 t-id **或** EXTRA_TOPIC_IDS」，`bank=null`（读旧数据）照旧不校验。`<details>` 折叠态不写 hash；`.pit` 上有 `data-topic` 供 E2E 稳定定位（标题会改，topic 不会）。
+- **代码笔记第三阶段（本轮）**：全局笔记抽屉「A 薄壳」。新增 `app/ui/notes-drawer.js`（读 / 搜 / 聚合 / 统一导出导入 / 页签级跳转，**不做编辑**）、`app/ui/notes-transfer.js`（导出与「预览→确认」导入的公共流程，内联折叠区与抽屉共用同一份实现，所以两边导出的 JSON **逐条相同**，E2E 实际下载两次比对）。聚合与搜索是**纯函数**，在 `app/core/notes.js` 里加了 `groupNotes(notes, by)`（按 `topic` / `mountId` 分组；组按 key 升序、组内按 `updatedAt` 倒序；用普通字符串比较而非 `localeCompare`——ISO 字典序即时间序，`localeCompare` 依赖 locale 会让本机与 CI 排出不同顺序）与 `searchNotes(notes, query)`（`title/code/topic/mountId` 包含匹配、大小写不敏感、空查询返回全量副本）。入口按钮 `#notesEntry` 与容器 `#notesDrawer` 都在**所有 `#panel-*` 之外**（`app/index.html` 页签栏正下方），也不在 `<nav class="tabs">` 内——否则要么被 `tabs.show()` 的 `hidden` 跟着藏掉，要么被 `initTabs` 当成第 13 个页签接管点击。抽屉开合**不写 hash**（不是路由状态），跳转仍然只有 `navigate(state) → router.go` 一条路；**`app/ui/router.js` 与 `app/core/hash.js` 本轮零改动**。跳转只到页签级：自测用既有 `quizStateForTopic`（`panel/topic/mode`），KMP/陷阱用裸 `tabState`；落点后沿祖先链把 `.pit` 的 `.open` 与 `<details>.open` 都打开，再 `scrollIntoView`，否则会滚到 `display:none` 的元素上。**行为变更**：各锚点不再重复「还没导出过」警告（原来自测每题、陷阱每条各喊一遍），锚点只保留事实性的「上次导出：X」+ 导出按钮；警告现在**只在抽屉里出现一份**，E2E 有反向断言（锚点下有笔记且从未导出时，锚点内不得出现该警告）。`main.js` 里 `notesHooks.mount` 包了一层 `onChange`（**链式调用**，不覆盖调用方自己的），让入口计数、抽屉列表与内联写入三处同步；`syncNotesCount` 有重入保护 `syncingNotes`，因为抽屉 `refresh` 会回调 `onChange`。
+- **本轮的一个坑（已写进代码注释）**：E2E 造数据时只 `localStorage.clear()` 不够——内存里的 `createNotes` 模型还留着上一条，`addNote` 是「原数组 + 新条目」整包写回，于是 5 条会变成 8 条。必须先 `window.__clab.notes.loadNotes()` 让模型对齐存储，再写。同理，抽屉开合是 toggle 语义，E2E 里要点入口按钮必须**先查状态**（`ensureDrawer` 助手），否则「已经开着再点一次」就变成关闭，后面一片假红。
 - **本轮注意**：基准已从仓库根迁到 `tools/`；根目录若再冒出 `e2e-baseline.json` 会被 `check-baseline.mjs` 直接判红（两份基准等于没有基准）
 - **图页的三个断言口径**：① 访问序列必须**逐项精确比对**（`[0,1,2,3,4,5]` / `[0,1,3,2,4,5]`），不接受「访问过」这类模糊断言；② 除从 0 出发外，另有「从叶子 5 出发」与「7 结点含孤立点 6 号」两组用例（孤立点从它出发只能访问它自己，从 0 出发则永远到不了它）。改 `app/core/graph.js` 的遍历顺序或数据里的边，这几条会立刻红——它们就是用来锁「实现与注释一致」的；
   ③ 「两种表示法互斥显示」不能只查类名：`tools/e2e.mjs` 里查浏览器算出的 `getComputedStyle(...).display` 与 `offsetParent`，断言「恰好一个占版面」，并做过反向验证（临时移除隐藏逻辑 → 该组断言 5 条全红、`verdict=fail`；恢复后全绿）
@@ -69,7 +71,7 @@ CI 的 E2E 有**逐条回显 + 断言数闸门**：日志里能看到每一行 `
 - **paths-ignore**：只有 `'*.md'`（根目录）与 `'LICENSE'`。**不要改成 `'**/*.md'`**——指纹对 `app/core`、`c-src` 等目录是递归且不按扩展名过滤的，`app/core/notes.md` 这类文件**会**进指纹；用 `**/*.md` 会制造「改了被指纹的文件却不跑 CI」的盲区。文档与源码混在同一个 push 里时不会跳过（需全部命中才跳过）。
 - **缓存**：`setup-node` 的 `cache: npm` 覆盖 `node_modules`（约 21 MB）；`actions/cache` 单独缓 `~/.cache/ms-playwright`（约 325 MiB）。浏览器缓存的 key 用**从 `package-lock.json` 读出的 playwright-core 精确版本**，**不用 lock 文件哈希**——完整版 playwright 是 `--no-save` 现装的、不在 lock 里，lock 不变时它仍可能升版并要求另一个 chromium 修订号，lock 哈希会「命中」错的目录。缓存的收益只在下浏览器那一段：实测下载 8s → 0s；`--with-deps` 的 apt 段（3–78s，随镜像速度波动）不受缓存影响，必须保留，否则缺系统库会变成随机红。
 - **分支限定**：只有 `deploy` 限 `main`。`verify` / `build` **不限**——PR 也要过全量校验与逐字节产物比对，收窄到 main 等于让 PR 合并前不受任何检查。
-- 三个 job 在 `github.com/hhhhhhh569/c-lab/actions` 里看；断言数闸门现为 `265`。
+- 三个 job 在 `github.com/hhhhhhh569/c-lab/actions` 里看；断言数闸门现为 `314`。
 
 ### 本机跑 `verify.sh` 的 TMPDIR 陷阱（2026-12-08 记）
 
@@ -129,7 +131,8 @@ node tools/check-build.mjs    # 只验产物是否等于重建结果
 | 图遍历（BFS/DFS）与最短路（Dijkstra）、步骤数组 | `app/core/graph.js`；UI 在 `app/ui/graph-panel.js`；示例图数据与边权在 `app/data/graph.js` |
 | 诊断推荐规则表 | `app/core/recommend.js`（**窄规则必须排在宽规则之前**） |
 | 间隔重复三档调度 | `app/core/srs.js` |
-| 代码笔记（纯函数 / 公共折叠组件） | `app/core/notes.js`（`MOUNT_IDS`、`EXTRA_TOPIC_IDS`）；UI 在 `app/ui/notes-panel.js`；三个挂载点：`app/ui/quiz.js`（quiz-explain）、`app/index.html#kmpNotes`（kmp-str，接线在 `main.js`）、`app/ui/traps.js` 的 `trapBody`（trap） |
+| 代码笔记（纯函数 / 公共折叠组件） | `app/core/notes.js`（`MOUNT_IDS`、`EXTRA_TOPIC_IDS`、`groupNotes`、`searchNotes`）；内联折叠区 UI 在 `app/ui/notes-panel.js`；三个挂载点：`app/ui/quiz.js`（quiz-explain）、`app/index.html#kmpNotes`（kmp-str，接线在 `main.js`）、`app/ui/traps.js` 的 `trapBody`（trap） |
+| 全局笔记抽屉 / 导出导入流程 | `app/ui/notes-drawer.js`（聚合/搜索/跳转，只读）；`app/ui/notes-transfer.js`（导出与两段式导入的公共实现） |
 | 断言 | `tools/test-core.mjs`、`tools/test-ui.mjs`、`tools/unit/core.test.mjs`、`tools/e2e.mjs` |
 
 ## 会话管理

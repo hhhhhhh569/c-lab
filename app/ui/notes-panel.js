@@ -12,9 +12,40 @@
  * 不依赖具体 DOM 结构。
  */
 import { el } from "./dom.js";
-import { esc } from "../core/html.js";
+import { exportNotesFile, readImportFile, commitImport } from "./notes-transfer.js";
 
-function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+/*
+ * 清空子节点。
+ *
+ * 用 `"firstChild" in node` 判断而不是直接 `node.firstChild`：真实 DOM 与
+ * tools/dom-stub.mjs 的桩元素都会走对的路径。桩元素没有 firstChild，只维护
+ * children 数组——早先这里只看 firstChild，于是在桩上 clear() 是空操作，
+ * 两次 render 会把内容追加两遍（真浏览器没这问题，所以很难在浏览器里发现）。
+ */
+function clear(node) {
+  if ("firstChild" in node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+    return;
+  }
+  (node.children || []).slice().forEach((c) => node.removeChild(c));
+}
+
+/*
+ * 已挂载折叠区的登记表。
+ *
+ * 为什么需要：抽屉里的「确认导入」会整包替换笔记，而各挂载点的折叠区是在
+ * 各自 render 时才读数据的——不主动刷新的话，抽屉导入了 5 条，页面上的
+ * 内联区仍显示旧的 2 条，直到用户手动折叠再展开。那是「两个入口看同一份数据
+ * 却显示不同结果」，比没有抽屉更糟。
+ *
+ * 只登记 refresh 函数（不持有 DOM），destroy 时摘掉，避免泄漏。
+ */
+const livePanels = new Set();
+
+/** 刷新所有已挂载的笔记折叠区（抽屉导入后调用）。 */
+export function refreshAllNotesPanels() {
+  livePanels.forEach((fn) => { try { fn(); } catch (e) { /* 单个面板坏掉不该拖垮其它 */ } });
+}
 
 /**
  * @param {HTMLElement} host 容器（卡片里的一个 div）
@@ -145,16 +176,7 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
 
   function exportJson() {
     try {
-      const obj = notesApi.exportNotes();
-      const text = JSON.stringify(obj, null, 2);
-      const blob = new Blob([text], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = el("a");
-      a.href = url;
-      a.download = "c-lab-notes-" + new Date().toISOString().slice(0, 10) + ".json";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      exportNotesFile(notesApi);      // 与全局抽屉共用同一份导出实现
       clearError();
       render();
     } catch (e) {
@@ -164,27 +186,18 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
 
   function importJson(file) {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        /* 只预览，不写盘：UI 先展示摘要，用户确认后再 commit。 */
-        const r = notesApi.importNotes(String(reader.result));
-        importPreview = { merged: r.merged, rejected: r.rejected, fileName: file.name };
-        clearError();
-        editing = null;
-        render();
-      } catch (e) {
-        showError("导入失败：" + String(e && e.message || e));
-      }
-    };
-    reader.onerror = () => showError("读取文件失败");
-    reader.readAsText(file);
+    readImportFile(file, notesApi).then((preview) => {
+      importPreview = preview;
+      clearError();
+      editing = null;
+      render();
+    }).catch((e) => showError("导入失败：" + String(e && e.message || e)));
   }
 
   function confirmImport() {
     if (!importPreview) return;
     try {
-      notesApi.saveNotes(importPreview.merged);   // 唯一写盘点，失败抛错由这里接住
+      commitImport(notesApi, importPreview);   // 唯一写盘点，失败抛错由这里接住
       const n = importPreview.rejected.length;
       importPreview = null;
       clearError();
@@ -263,12 +276,15 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
       return;
     }
 
+    /*
+     * 导出提醒的收敛（第三阶段，行为变更）：
+     * 每个挂载点不再重复「还没有导出过」这条警告——它原来会在页面上出现 N 次
+     * （自测每题一次、陷阱每条一次），既吵又误导（看起来像每处都得单独备份）。
+     * 这份提醒现在只在**全局笔记抽屉**里出现一次。
+     * 这里只保留「上次导出：X」这条事实性信息（有才显示），导出按钮不动。
+     */
     const last = notesApi.lastExportedAt();
-    if (!last && list.length > 0) {
-      body.appendChild(el("p", "notes-warn", "还没有导出过。localStorage 可能被清理，建议现在导出一份 JSON 备份。"));
-    } else if (last) {
-      body.appendChild(el("p", "notes-meta", "上次导出：" + last));
-    }
+    if (last) body.appendChild(el("p", "notes-meta", "上次导出：" + last));
 
     if (editing === "__new__") body.appendChild(editor(null));
     list.forEach((n) => {
@@ -285,9 +301,17 @@ export function mountNotesPanel(host, anchor, notesApi, hooks) {
   });
   render();
 
+  livePanels.add(render);
+
   return {
     refresh: render,
-    destroy() { if (host.contains(details)) host.removeChild(details); }
+    destroy() {
+      livePanels.delete(render);
+      const has = typeof host.contains === "function"
+        ? host.contains(details)
+        : Array.prototype.indexOf.call(host.children || [], details) !== -1;
+      if (has) host.removeChild(details);
+    }
   };
 }
 

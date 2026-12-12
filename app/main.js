@@ -31,6 +31,7 @@ import { initGraphPanel } from "./ui/graph-panel.js";
 import { initDebugPanel } from "./ui/debug-panel.js";
 import { initRouter } from "./ui/router.js";
 import { mountNotesPanel } from "./ui/notes-panel.js";
+import { initNotesDrawer } from "./ui/notes-drawer.js";
 
 /*
  * router 要等所有面板建好才能 start()（它会立刻应用 hash 里的状态），
@@ -61,7 +62,78 @@ const tabs = initTabs((panel) => navigate({ panel: panel }));
  * 位置要早于任何挂载点（陷阱 / 自测 / KMP 都要用它），但晚于 bank 装载。
  */
 const notesModel = createNotes(bank, window.localStorage);
-const notesHooks = { api: notesModel, mount: mountNotesPanel };
+/*
+ * 所有挂载点都走这个包装过的 mount：它在原组件之上补一个 onChange，
+ * 让「入口按钮上的条数」跟着每次保存/删除同步。不这样做的话，用户在内联区
+ * 写了一条，按钮上还是旧数字——两个视图各看各的，比没有计数更糟。
+ */
+const notesHooks = {
+  api: notesModel,
+  mount(host, anchor, api, hooks) {
+    const h = hooks || {};
+    return mountNotesPanel(host, anchor, api, {
+      ...h,
+      /*
+       * 链式而不是覆盖：调用方若有自己的 onChange，也要照旧被调用。
+       * 覆盖掉它会让「谁先接上谁生效」取决于接线顺序，那种 bug 最难查。
+       */
+      onChange: () => {
+        if (typeof h.onChange === "function") h.onChange();
+        syncNotesCount();
+      }
+    });
+  }
+};
+
+/*
+ * 全局笔记抽屉（第三阶段）：容器在 app/index.html 里、位于所有 #panel-* 之外，
+ * 所以切页签不会把它一起隐藏。这里只接线——数据全走 notesModel，跳转走 navigate。
+ *
+ * 入口按钮的计数与抽屉里的分组列表共用同一个模型快照：笔记一变（写/删/导入）
+ * 就 refresh，避免出现「按钮上写 3、抽屉里 5 条」这种两个视图各看各的。
+ */
+const notesDrawerHost = document.getElementById("notesDrawer");
+const notesEntryBtn = document.getElementById("notesEntry");
+const notesEntryN = document.getElementById("notesEntryN");
+
+/* 先声明再赋值：syncNotesCount 会被挂载点的 onChange 调用，那时抽屉可能还没建好。 */
+let notesDrawer = null;
+/* 重入保护：syncNotesCount → 抽屉 refresh → 抽屉 onChange → syncNotesCount… */
+let syncingNotes = false;
+
+function syncNotesCount() {
+  if (syncingNotes) return;
+  syncingNotes = true;
+  try {
+    const n = notesModel.notes.length;
+    if (notesEntryN) notesEntryN.textContent = String(n);
+    if (notesEntryBtn) notesEntryBtn.setAttribute("data-count", String(n));
+    /*
+     * 顺手让抽屉的列表也跟上（它可能正开着，或用户刚在内联区写完）。
+     * 抽屉刷新后会回调 onChange，所以上面要有重入保护——否则就是无限递归。
+     */
+    if (notesDrawer) notesDrawer.refresh();
+  } finally {
+    syncingNotes = false;
+  }
+}
+
+notesDrawer = notesDrawerHost
+  ? initNotesDrawer(notesDrawerHost, {
+    api: notesModel,
+    bank,
+    navigate,
+    onChange: syncNotesCount,
+    onOpenChange: (open) => {
+      if (notesDrawerHost) notesDrawerHost.setAttribute("aria-hidden", open ? "false" : "true");
+    }
+  })
+  : { open() {}, close() {}, toggle() {}, isOpen: () => false, refresh() {}, groupBy() {}, query() {} };
+
+if (notesEntryBtn) {
+  notesEntryBtn.addEventListener("click", () => notesDrawer.toggle());
+}
+syncNotesCount();
 
 initPitfalls();
 initReference();
@@ -103,7 +175,7 @@ const dbg = initDebugPanel(bank);
 /* KMP 挂载点：笔记挂在串格/手算表下方，不进单步执行器内部。 */
 const kmpNotes = document.getElementById("kmpNotes");
 if (kmpNotes) {
-  mountNotesPanel(kmpNotes, { topic: "t41", mountId: "kmp-str", title: "我的 KMP 版本" },
+  notesHooks.mount(kmpNotes, { topic: "t41", mountId: "kmp-str", title: "我的 KMP 版本" },
     notesModel);
 }
 
@@ -144,5 +216,5 @@ router.start();
 /* 供 E2E 与调试用：把这些实例挂出去，测试可以直接驱动它们 */
 window.__clab = {
   quiz, kmp, codePanel, traps, sortPanel, treePanel, graphPanel, dbg, search, progress,
-  listDemo, router, tabs, notes: notesModel
+  listDemo, router, tabs, notes: notesModel, notesDrawer
 };

@@ -42,6 +42,24 @@
     <button class="tab" data-panel="debug">改错练习</button>
   </nav>
 
+  <!--
+    全局笔记抽屉的入口与容器（代码笔记第三阶段）。
+
+    **位置是硬约束**：必须在所有 <section id="panel-*"> 之外，否则
+    tabs.show() 给 #panel-* 加 hidden 时会连抽屉一起隐藏——「切页签抽屉就消失」
+    那种 bug 就是这么来的。放在页签栏正下方而不是塞进 <nav> 里，是因为
+    <nav> 的每个 .tab 都会被 initTabs 当成页签接管点击；抽屉入口不该变成第 13 个页签。
+    它在页签栏附近，是因为「全部代码笔记」是跨页签的视图，入口贴着导航最容易被找到。
+  -->
+  <div class="notes-entrybar">
+    <button class="btn ghost notes-entry" id="notesEntry" type="button"
+            aria-haspopup="dialog" aria-controls="notesDrawer">全部代码笔记 <b id="notesEntryN">0</b></button>
+    <span class="notes-entry-hint">集中查看 / 搜索 / 导出导入（编辑仍回各页的内联折叠区）</span>
+  </div>
+
+  <!-- 抽屉容器：浮层，默认 hidden（.hidden 带 !important，不会被作者样式盖掉） -->
+  <div id="notesDrawer" class="notes-drawer hidden" aria-hidden="true"></div>
+
   <!-- ============ 面板 1：易错点 ============ -->
   <section id="panel-pitfalls">
     <div class="card">

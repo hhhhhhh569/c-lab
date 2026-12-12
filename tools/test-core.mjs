@@ -40,6 +40,7 @@ import {
   LS_KEY as NOTES_KEY, EXPORTED_AT_KEY, SCHEMA_VERSION, MOUNT_IDS,
   EXTRA_TOPIC_IDS, isKnownTopic,
   makeId, validateNote, addNote, updateNote, deleteNote, notesForAnchor,
+  groupNotes, searchNotes,
   exportNotes, importNotes, createNotes
 } from "../app/core/notes.js";
 
@@ -2044,6 +2045,83 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   catch (e) { addThrew = e; }
   ok("addNote 在写失败时也抛错", addThrew === boom, String(addThrew && addThrew.name));
 }
+
+/* ==================== 28. 全局笔记抽屉的聚合与搜索（纯函数） ====================
+ *
+ * 抽屉只负责画，分组/搜索全在 core 里算。这里的手算值必须与 E2E 那份一致——
+ * 两边对不上就说明其中一份实现改了而另一份没跟上。
+ */
+{
+  const mk = (id, topic, mountId, title, code, updatedAt) =>
+    ({ id, topic, mountId, title, code, language: "c",
+      createdAt: "2026-12-09T00:00:00.000Z", updatedAt });
+
+  /*
+   * 五条笔记，故意让三种计数互为不同的数：
+   *   按 topic：t31 两条、t41 两条、trap-unsigned-overflow 一条（共 3 组）
+   *   按 mountId：quiz-explain 两条、trap 两条、kmp-str 一条（共 3 组）
+   * 总数 5，两组都是 2/2/1——任何「按 topic 数与按 mountId 数混了」都会红。
+   */
+  const seed5 = [
+    mk("n1", "t31", "trap", "结构体对齐", "struct A{char a;int b;};", "2026-12-09T01:00:00.000Z"),
+    mk("n2", "t31", "quiz-explain", "对齐那道题", "sizeof(struct A)", "2026-12-09T02:00:00.000Z"),
+    mk("n3", "t41", "kmp-str", "next 数组", "int next[10] = {0};", "2026-12-09T00:30:00.000Z"),
+    mk("n4", "trap-unsigned-overflow", "trap", "无符号回绕", "unsigned u = UINT_MAX;", "2026-12-09T03:00:00.000Z"),
+    mk("n5", "t41", "quiz-explain", "KMP 那道题", "abaabcaba", "2026-12-09T00:10:00.000Z")
+  ];
+
+  const byTopic = groupNotes(seed5, "topic");
+  eq("按 topic 分组恰好 3 组", byTopic.length, 3);
+  eq("按 topic 分组的 key 升序（t31 → t41 → trap-unsigned-overflow）",
+    byTopic.map((g) => g.key), ["t31", "t41", "trap-unsigned-overflow"]);
+  eq("按 topic 计数组内精确（2 / 2 / 1）", byTopic.map((g) => g.count), [2, 2, 1]);
+  eq("按 topic 分组后条数之和 = 笔记总数（不漏不重）",
+    byTopic.reduce((s, g) => s + g.notes.length, 0), seed5.length);
+  eq("t31 组内按 updatedAt 倒序（n2 晚于 n1）",
+    byTopic[0].notes.map((n) => n.id), ["n2", "n1"]);
+  eq("t41 组内按 updatedAt 倒序（n3 晚于 n5）",
+    byTopic[1].notes.map((n) => n.id), ["n3", "n5"]);
+
+  const byMount = groupNotes(seed5, "mountId");
+  eq("按 mountId 分组恰好 3 组", byMount.length, 3);
+  eq("按 mountId 分组的 key 升序（kmp-str → quiz-explain → trap）",
+    byMount.map((g) => g.key), ["kmp-str", "quiz-explain", "trap"]);
+  eq("按 mountId 计数组内精确（1 / 2 / 2）", byMount.map((g) => g.count), [1, 2, 2]);
+  eq("quiz-explain 组内是 n2 / n5（不是按 topic 的那两条）",
+    byMount[1].notes.map((n) => n.id).sort(), ["n2", "n5"]);
+  eq("trap 组内是 n1 / n4",
+    byMount[2].notes.map((n) => n.id).sort(), ["n1", "n4"]);
+
+  /* 分组不改输入：core 的纯函数约定（调用方可能还在用原数组） */
+  eq("groupNotes 不原地改输入数组顺序",
+    seed5.map((n) => n.id), ["n1", "n2", "n3", "n4", "n5"]);
+  eq("空数组分组返回空", groupNotes([], "topic"), []);
+  eq("非数组输入分组返回空（读坏数据不抛错）", groupNotes(null, "topic"), []);
+  eq("未知分组维度回落到 topic",
+    groupNotes(seed5, "nonsense").map((g) => g.key), byTopic.map((g) => g.key));
+
+  /* ---- 搜索：命中集精确等于手算值 ---- */
+  const hit = (q2) => searchNotes(seed5, q2).map((n) => n.id).sort();
+
+  eq("搜 title 命中（「结构体」→ n1）", hit("结构体"), ["n1"]);
+  eq("搜 code 命中（「UINT_MAX」→ n4）", hit("UINT_MAX"), ["n4"]);
+  eq("搜 code 大小写不敏感（uint_max → n4）", hit("uint_max"), ["n4"]);
+  eq("搜 topic 命中（「t41」→ n3 / n5）", hit("t41"), ["n3", "n5"]);
+  eq("搜 mountId 命中（「kmp-str」→ n3）", hit("kmp-str"), ["n3"]);
+  eq("搜「trap」命中 2 条（n1 / n4 的 mountId 含 trap）", hit("trap"), ["n1", "n4"]);
+  eq("搜「next」命中 1 条（n3 的 title 与 code 都含）", hit("next"), ["n3"]);
+  eq("搜不存在的词返回空", hit("zzz-no-such"), []);
+  eq("空查询返回全部（副本）", hit(""), ["n1", "n2", "n3", "n4", "n5"]);
+  eq("只有空白的查询也返回全部", hit("   "), ["n1", "n2", "n3", "n4", "n5"]);
+  eq("前后空白被忽略（「  next  」仍命中 n3）", hit("  next  "), ["n3"]);
+  eq("搜索不原地改输入", seed5.length, 5);
+
+  /* 搜索 + 分组串联（抽屉的完整流）：搜 t41 后按 mountId 分组 → 两个挂载点各 1 条 */
+  const hitGroups = groupNotes(searchNotes(seed5, "t41"), "mountId");
+  eq("搜索后按 mountId 分组：kmp-str 1 条、quiz-explain 1 条",
+    hitGroups.map((g) => [g.key, g.count]), [["kmp-str", 1], ["quiz-explain", 1]]);
+}
+
 
 console.log(fail === 0 ? "\nALL PASS" : "\nFAILURES: " + fail);
 process.exit(fail === 0 ? 0 : 1);

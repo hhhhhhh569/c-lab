@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { installDom, makeStorage, tableShape } from "./dom-stub.mjs";
+import { installDom, makeStorage, makeEl, tableShape } from "./dom-stub.mjs";
 import { stateRoundTrip } from "../app/core/hash.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,6 +55,8 @@ const IDS = {
   cmpResult: "div", cmpSteps: "div",
   searchInput: "input", searchClear: "button", searchHits: "div",
   trapList: "div", trapFilter: "select", trapCount: "span",
+  /* 全局笔记抽屉（第三阶段）：入口按钮 + 计数 + 容器 */
+  notesEntry: "button", notesEntryN: "b", notesDrawer: "div",
   sortAlgo: "select", sortBars: "div", sortNote: "div", sortStepInfo: "span",
   sortPseudo: "div",
   sortCmpN: "span", sortSwapN: "span", sortFrameN: "span", sortAlgoMeta: "span",
@@ -1950,6 +1952,143 @@ initReference();
   $("tStepAuto").click();
   $("tStepAuto").click();
   assertPaused("tStepAuto", "连点四次后");
+}
+
+/* ==================== 15. 全局笔记抽屉（第三阶段 A 薄壳） ==================== */
+{
+  const { initNotesDrawer, MOUNT_LABELS } = await import("../app/ui/notes-drawer.js");
+  const { createNotes, MOUNT_IDS } = await import("../app/core/notes.js");
+  const { mountNotesPanel } = await import("../app/ui/notes-panel.js");
+
+  const store = makeStorage();
+  const model = createNotes(bank, store);
+  const nav = [];
+  const host = $("notesDrawer");
+  const drawer = initNotesDrawer(host, {
+    api: model, bank, navigate: (st) => nav.push(st)
+  });
+
+  eq("抽屉默认关闭", drawer.isOpen(), false);
+  eq("抽屉容器默认带 hidden（不在任何 #panel-* 里，切页签不会波及）",
+    host.classList.contains("hidden"), true);
+
+  // 五条笔记：t31 两条、t41 两条、trap-unsigned-overflow 一条
+  const seed = [
+    ["n1", "t31", MOUNT_IDS.TRAP, "结构体对齐", "struct A{char a;int b;};"],
+    ["n2", "t31", MOUNT_IDS.QUIZ_EXPLAIN, "对齐那道题", "sizeof(struct A)"],
+    ["n3", "t41", MOUNT_IDS.KMP_STR, "next 数组", "int next[10] = {0};"],
+    ["n4", "trap-unsigned-overflow", MOUNT_IDS.TRAP, "无符号回绕", "unsigned u = UINT_MAX;"],
+    ["n5", "t41", MOUNT_IDS.QUIZ_EXPLAIN, "KMP 那道题", "abaabcaba"]
+  ];
+  seed.forEach(([id, topic, mountId, title, code]) =>
+    model.addNote({ title, code, topic, mountId }));
+
+  drawer.open();
+  eq("打开后抽屉可见", drawer.isOpen(), true);
+  eq("打开后 hidden 被摘掉", host.classList.contains("hidden"), false);
+
+  // 按 topic 分组：3 组，计数 2 / 2 / 1，组内条数之和 = 5
+  drawer.groupBy("topic");
+  const groupEls = () => byClass(host, "notes-drawer-group");
+  eq("按知识点分组恰好 3 组", groupEls().length, 3);
+  eq("按知识点分组的标题键（升序）",
+    groupEls().map((g) => g.getAttribute("data-group-key")), ["t31", "t41", "trap-unsigned-overflow"]);
+  eq("每组标题上的计数（2 / 2 / 1）",
+    groupEls().map((g) => g.all().find((e) => e.classList.contains("notes-drawer-group-count")).textContent),
+    ["（2）", "（2）", "（1）"]);
+  eq("抽屉里笔记行总数 = 5（聚合不漏不重）", byClass(host, "notes-drawer-item").length, 5);
+  eq("摘要行报告总数 5", host.all().find((e) => e.classList.contains("notes-drawer-sum")).textContent,
+    "共 5 条");
+
+  drawer.groupBy("mountId");
+  eq("按挂载点分组恰好 3 组",
+    groupEls().map((g) => g.getAttribute("data-group-key")), ["kmp-str", "quiz-explain", "trap"]);
+  eq("按挂载点分组的计数（1 / 2 / 2）",
+    groupEls().map((g) => g.all().find((e) => e.classList.contains("notes-drawer-group-count")).textContent),
+    ["（1）", "（2）", "（2）"]);
+  eq("挂载点组标题走中文名",
+    groupEls().map((g) => g.all().find((e) => e.classList.contains("notes-drawer-group-title")).textContent),
+    [MOUNT_LABELS[MOUNT_IDS.KMP_STR], MOUNT_LABELS[MOUNT_IDS.QUIZ_EXPLAIN], MOUNT_LABELS[MOUNT_IDS.TRAP]]);
+
+  // 搜索：命中集精确
+  drawer.groupBy("topic");
+  drawer.query("next");
+  eq("搜 next 命中 1 条", byClass(host, "notes-drawer-item").length, 1);
+  eq("搜索时摘要里报告命中数", host.all().find((e) => e.classList.contains("notes-drawer-sum")).textContent,
+    "共 5 条，命中 1 条");
+  drawer.query("t41");
+  eq("搜 t41 命中 2 条", byClass(host, "notes-drawer-item").length, 2);
+  drawer.query("zzz-nope");
+  eq("搜不存在的词命中 0 条", byClass(host, "notes-drawer-item").length, 0);
+  drawer.query("");
+  eq("清空搜索回到全部 5 条", byClass(host, "notes-drawer-item").length, 5);
+
+  // 点一条笔记 → 跳转状态正确且能过往返校验
+  const rowByTitle = (t) => byClass(host, "notes-drawer-item").find((r) =>
+    r.all().some((e) => e.classList.contains("notes-drawer-item-title") && e.textContent === t));
+  const trapRow = rowByTitle("结构体对齐");
+  trapRow.dispatch("click");
+  eq("点陷阱笔记跳转到 traps 页签", nav[0] && nav[0].panel, "traps");
+  ok("跳转状态能过往返校验", stateRoundTrip(nav[0] || {}).ok,
+    JSON.stringify(stateRoundTrip(nav[0] || {})));
+  eq("跳转后抽屉自动关闭（不挡目标页）", drawer.isOpen(), false);
+
+  nav.length = 0;
+  drawer.open();
+  const kmpRow = rowByTitle("next 数组");
+  kmpRow.dispatch("click");
+  eq("点 KMP 笔记跳转到 kmp 页签", nav[0] && nav[0].panel, "kmp");
+  ok("KMP 跳转状态能过往返校验", stateRoundTrip(nav[0] || {}).ok);
+
+  nav.length = 0;
+  drawer.open();
+  const quizRow = rowByTitle("对齐那道题");
+  quizRow.dispatch("click");
+  eq("点自测笔记跳到 quiz 且按该知识点过滤",
+    [nav[0] && nav[0].panel, nav[0] && nav[0].topic], ["quiz", "t31"]);
+  ok("自测跳转状态能过往返校验", stateRoundTrip(nav[0] || {}).ok);
+
+  /* ---- 「还没导出过」警告收敛：抽屉一份，锚点零份 ---- */
+  drawer.open();
+  drawer.query("");
+  eq("抽屉里出现「还没导出过」警告（唯一一份）",
+    byClass(host, "notes-warn").length, 1);
+  model.exportNotes();      // 记下 exportedAt
+  model.addNote({ title: "导出之后再写一条", code: "x", topic: "t05", mountId: MOUNT_IDS.TRAP });
+  drawer.refresh();
+  eq("导出过之后抽屉不再警告", byClass(host, "notes-warn").length, 0);
+  ok("导出过之后抽屉显示上次导出时间",
+    byClass(host, "notes-drawer-meta").length === 1 &&
+    byClass(host, "notes-drawer-meta")[0].textContent.indexOf("上次导出：") === 0,
+    JSON.stringify(byClass(host, "notes-drawer-meta").map((e) => e.textContent)));
+
+  /*
+   * 反向断言（本轮必须完成的**行为变更**）：某个锚点下有笔记、且从未导出过时，
+   * 锚点内不得再出现「还没导出过」警告——那是抽屉的职责。
+   */
+  const store2 = makeStorage();
+  const model2 = createNotes(bank, store2);
+  model2.addNote({ title: "锚点里的一条", code: "y", topic: "t31", mountId: MOUNT_IDS.TRAP });
+  const anchorHost = makeEl("div");
+  const anchorPanel = mountNotesPanel(anchorHost,
+    { topic: "t31", mountId: MOUNT_IDS.TRAP, title: "我的版本" }, model2);
+  const anchorWarn = anchorHost.all().filter((e) => e.classList.contains("notes-warn"));
+  eq("锚点下有笔记且从未导出时，锚点内没有「还没导出过」警告", anchorWarn.length, 0);
+  ok("锚点内笔记卡片照常渲染（不是靠不渲染来「消掉」警告）",
+    anchorHost.all().filter((e) => e.classList.contains("notes-card")).length === 1,
+    String(anchorHost.all().filter((e) => e.classList.contains("notes-card")).length));
+  ok("锚点内导出按钮仍在（导出能力没有缩水）",
+    anchorHost.all().some((e) => e.tagName === "BUTTON" && e.textContent === "导出 JSON"));
+
+  /* 导出过之后，锚点显示「上次导出：X」 */
+  model2.exportNotes();
+  anchorPanel.refresh();
+  const anchorMeta = anchorHost.all().filter((e) => e.classList.contains("notes-meta"));
+  ok("锚点在导出过后显示「上次导出：X」",
+    anchorMeta.length === 1 && anchorMeta[0].textContent.indexOf("上次导出：") === 0,
+    JSON.stringify(anchorMeta.map((e) => e.textContent)));
+
+  drawer.destroy();
 }
 
 dom.restore();

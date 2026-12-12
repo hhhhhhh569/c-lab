@@ -1398,6 +1398,243 @@ try {
   eq('刷新后 KMP 挂载点仍是 0 条（不是内存残留造成的假隔离）',
     await page.locator('#kmpNotes .notes-card').count(), 0);
 
+  /* ---------- 24. 全局笔记抽屉（第三阶段 A 薄壳） ----------
+   *
+   * 这一段锁的是「集中查看」这一层的六条验收：
+   *   ① 入口与容器在所有 #panel-* 之外 → 切页签互不干扰（两个方向都验）；
+   *   ② 聚合计数精确等于手算值（按 topic 2/2/1、按 mountId 1/2/2，总数 5）；
+   *   ③ 搜索命中条数精确；
+   *   ④ 点一条笔记 → 页签正确切换 + 目标容器可见；
+   *   ⑤ 抽屉里的导出与内联折叠区的导出是**同一份数据**；
+   *   ⑥ 「还没导出过」警告只出现在抽屉里（锚点内反向断言）。
+   *
+   * 用 window.__clab.notes 直接写 5 条笔记：E2E 不该为了造数据去点 5 遍
+   * 内联编辑器——那是第 22/23 段已经验过的路径，这里要验的是聚合与跳转。
+   */
+  /*
+   * 抽屉的开合是幂等的：**先看状态再决定要不要点**。
+   * 直接 click 入口按钮是「toggle」语义，页面上它已经开着时再点就变成关闭，
+   * 后面所有断言会集体假红（上一版就是这么红的）。
+   */
+  const ensureDrawer = async (want) => {
+    const isOpen = await page.evaluate(() =>
+      !document.getElementById('notesDrawer').classList.contains('hidden'));
+    if (isOpen !== want) {
+      await page.locator('#notesEntry').click();
+      await page.waitForTimeout(160);
+    }
+  };
+
+  await page.goto(PAGE + '#panel=quiz');
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    /*
+     * 先 loadNotes() 把内存模型对齐到（已清空的）存储，再写 5 条。
+     * 只 clear localStorage 不够：模型里还留着上一段造的那几条，addNote 是
+     * 「原数组 + 新条目」再整包写回，于是会写成 3 + 5 = 8 条。上一版就是这么假红的。
+     */
+    localStorage.clear();                                  // 连 exportedAt 一起清掉：警告要重来
+    const n = window.__clab.notes;
+    n.loadNotes();
+    [
+      ["结构体对齐", "struct A{char a;int b;};", "t31", "trap"],
+      ["对齐那道题", "sizeof(struct A)", "t31", "quiz-explain"],
+      ["next 数组", "int next[10] = {0};", "t41", "kmp-str"],
+      ["无符号回绕", "unsigned u = UINT_MAX;", "trap-unsigned-overflow", "trap"],
+      ["KMP 那道题", "abaabcaba", "t41", "quiz-explain"]
+    ].forEach(([title, code, topic, mountId]) => n.addNote({ title, code, topic, mountId }));
+    return n.notes.length;
+  });
+  await page.reload();
+  await page.waitForTimeout(300);
+  eq('抽屉数据：5 条笔记已落盘', await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('clab.notes.v1')).notes.length), 5);
+  eq('入口按钮上的计数 = 5', await page.locator('#notesEntryN').textContent(), '5');
+
+  /* ① 位置约束：入口与容器都不在任何 #panel-* 里（否则 tabs.show 会把它们藏掉） */
+  ok('抽屉容器不在任何 #panel-* 内（切页签不会跟着 hidden）',
+    await page.evaluate(() => {
+      const d = document.getElementById('notesDrawer');
+      return !!d && !d.closest('section[id^="panel-"]');
+    }));
+  ok('抽屉入口按钮不在任何 #panel-* 内',
+    await page.evaluate(() => {
+      const b = document.getElementById('notesEntry');
+      return !!b && !b.closest('section[id^="panel-"]');
+    }));
+
+  // 初始：抽屉关闭、入口可见
+  eq('抽屉初始关闭（.hidden）',
+    await page.evaluate(() => document.getElementById('notesDrawer').classList.contains('hidden')), true);
+  ok('入口按钮初始可见', await page.locator('#notesEntry').isVisible());
+
+  // 打开抽屉：不写 hash（抽屉不是路由状态）
+  const hashBeforeDrawer = await page.evaluate(() => location.hash);
+  await ensureDrawer(true);
+  await page.waitForTimeout(150);
+  eq('打开抽屉不写 hash（抽屉开合不占路由）', await page.evaluate(() => location.hash), hashBeforeDrawer);
+  ok('抽屉打开后可见', await page.locator('#notesDrawer').isVisible());
+  eq('抽屉提示条数 5', await page.locator('.notes-drawer-sum').textContent(), '共 5 条');
+  eq('抽屉里笔记行总数 = 5', await page.locator('.notes-drawer-item').count(), 5);
+
+  /* ② 聚合：按 topic 2/2/1，按 mountId 1/2/2 */
+  eq('按知识点分组恰好 3 组', await page.locator('.notes-drawer-group').count(), 3);
+  eq('按知识点分组的标题键（升序）',
+    await page.locator('.notes-drawer-group').evaluateAll((gs) =>
+      gs.map((g) => g.getAttribute('data-group-key'))), ['t31', 't41', 'trap-unsigned-overflow']);
+  eq('按知识点每组的计数精确（2 / 2 / 1）',
+    await page.locator('.notes-drawer-group-count').evaluateAll((cs) => cs.map((c) => c.textContent)),
+    ['（2）', '（2）', '（1）']);
+  eq('按知识点各组件数之和 = 5（不漏不重）',
+    await page.locator('.notes-drawer-group').evaluateAll((gs) =>
+      gs.reduce((s, g) => s + g.querySelectorAll('.notes-drawer-item').length, 0)), 5);
+
+  await page.locator('.notes-drawer-mode[data-by="mountId"]').click();
+  await page.waitForTimeout(120);
+  eq('按挂载点分组恰好 3 组', await page.locator('.notes-drawer-group').count(), 3);
+  eq('按挂载点分组的标题键（升序）',
+    await page.locator('.notes-drawer-group').evaluateAll((gs) =>
+      gs.map((g) => g.getAttribute('data-group-key'))), ['kmp-str', 'quiz-explain', 'trap']);
+  eq('按挂载点每组计数精确（1 / 2 / 2）',
+    await page.locator('.notes-drawer-group-count').evaluateAll((cs) => cs.map((c) => c.textContent)),
+    ['（1）', '（2）', '（2）']);
+
+  /* ③ 搜索命中集精确 */
+  await page.locator('.notes-drawer-search').fill('next');
+  await page.waitForTimeout(120);
+  eq('搜 next 命中 1 条', await page.locator('.notes-drawer-item').count(), 1);
+  eq('搜索时摘要报告「共 5 条，命中 1 条」',
+    await page.locator('.notes-drawer-sum').textContent(), '共 5 条，命中 1 条');
+  await page.locator('.notes-drawer-search').fill('t41');
+  await page.waitForTimeout(120);
+  eq('搜 t41 命中 2 条', await page.locator('.notes-drawer-item').count(), 2);
+  await page.locator('.notes-drawer-search').fill('zzz-nope');
+  await page.waitForTimeout(120);
+  eq('搜不存在的词命中 0 条', await page.locator('.notes-drawer-item').count(), 0);
+  await page.locator('.notes-drawer-search').fill('');
+  await page.waitForTimeout(120);
+  eq('清空搜索回到全部 5 条', await page.locator('.notes-drawer-item').count(), 5);
+
+  /* ⑥a 警告收敛：抽屉里一份「还没导出过」 */
+  await page.locator('.notes-drawer-mode[data-by="topic"]').click();
+  await page.waitForTimeout(100);
+  eq('抽屉里「还没导出过」警告恰好 1 份',
+    await page.locator('.notes-drawer-warn').count(), 1);
+  ok('锚点内此刻没有「还没导出过」警告（收敛的行为变更）',
+    await page.locator('.qnotes .notes-warn').count() === 0,
+    String(await page.locator('.qnotes .notes-warn').count()));
+  // 自测页的锚点此刻还没展开，但警告元素若存在会随解析一起渲染；再真开一个锚点确认
+  await page.goto(PAGE + '#panel=traps');
+  await page.waitForTimeout(250);
+  await page.locator('#trapList .pit[data-topic="t31"] .pit-head').click();
+  await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-fold-head').click();
+  eq('锚点下有笔记且从未导出：陷阱锚点内没有警告',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-warn').count(), 0);
+  eq('陷阱锚点内确实有那条笔记（不是靠不渲染来消掉警告）',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes .notes-card').count(), 1);
+
+  /* ① 反向：抽屉打开时切页签，抽屉状态不破坏页签 */
+  await page.goto(PAGE + '#panel=traps');
+  await page.waitForTimeout(250);
+  await ensureDrawer(true);
+  await page.waitForTimeout(120);
+  ok('切页签前抽屉是打开的', await page.locator('#notesDrawer').isVisible());
+  await page.locator('.tab[data-panel="graph"]').click();
+  await page.waitForTimeout(250);
+  eq('抽屉开着时切页签：页签切到 graph（抽屉没有吃掉点击）',
+    await page.locator('.tab.active').getAttribute('data-panel'), 'graph');
+  ok('抽屉仍然开着（切页签没有把它关掉/藏掉）', await page.locator('#notesDrawer').isVisible());
+  ok('graph 面板可见（抽屉没有挡住页签切换）', await page.locator('#panel-graph').isVisible());
+  // 反向的另一半：抽屉关闭时页签照常切
+  await ensureDrawer(false);
+  await page.waitForTimeout(120);
+  ok('抽屉关掉后不可见', !(await page.locator('#notesDrawer').isVisible()));
+  await page.locator('.tab[data-panel="sort"]').click();
+  await page.waitForTimeout(250);
+  eq('抽屉关闭时切页签照常生效',
+    await page.locator('.tab.active').getAttribute('data-panel'), 'sort');
+
+  /* ④ 点一条笔记 → 页签正确 + 目标容器可见 */
+  await ensureDrawer(true);
+  await page.waitForTimeout(120);
+  // 陷阱笔记（结构体对齐）
+  await page.locator('.notes-drawer-item', { hasText: '结构体对齐' }).first().click();
+  await page.waitForTimeout(350);
+  eq('点陷阱笔记后页签切到 traps',
+    await page.locator('.tab.active').getAttribute('data-panel'), 'traps');
+  ok('traps 面板可见', await page.locator('#panel-traps').isVisible());
+  ok('目标挂载点容器可见（t31 的 trap-notes）',
+    await page.locator('#trapList .pit[data-topic="t31"] .trap-notes').isVisible());
+  ok('跳转后抽屉自动关闭', !(await page.locator('#notesDrawer').isVisible()));
+
+  await ensureDrawer(true);
+  await page.waitForTimeout(120);
+  await page.locator('.notes-drawer-item', { hasText: 'next 数组' }).first().click();
+  await page.waitForTimeout(350);
+  eq('点 KMP 笔记后页签切到 kmp',
+    await page.locator('.tab.active').getAttribute('data-panel'), 'kmp');
+  ok('KMP 挂载点容器可见', await page.locator('#kmpNotes').isVisible());
+
+  await ensureDrawer(true);
+  await page.waitForTimeout(120);
+  await page.locator('.notes-drawer-item', { hasText: '对齐那道题' }).first().click();
+  await page.waitForTimeout(350);
+  eq('点自测笔记后页签切到 quiz',
+    await page.locator('.tab.active').getAttribute('data-panel'), 'quiz');
+  ok('自测页按该知识点过滤后出现该题挂载点',
+    await page.locator('.qnotes .notes-fold').count() >= 1,
+    String(await page.locator('.qnotes .notes-fold').count()));
+
+  /* ⑤ 抽屉导出 = 内联折叠区导出（同一份数据） */
+  const dlDrawerWait = page.waitForEvent('download', { timeout: 8000 });
+  await ensureDrawer(true);
+  await page.waitForTimeout(120);
+  await page.locator('.notes-drawer-export').click();
+  const dlDrawer = await dlDrawerWait;
+  ok('抽屉导出触发真实下载', dlDrawer.suggestedFilename().endsWith('.json'),
+    dlDrawer.suggestedFilename());
+  const drawerExport = JSON.parse((await import('node:fs')).readFileSync(await dlDrawer.path(), 'utf8'));
+
+  // 内联折叠区再导一次，两份的 notes 必须逐条相同
+  await page.goto(PAGE + '#panel=quiz&topic=t31&mode=topic');
+  await page.waitForTimeout(300);
+  await page.locator('.qnotes').first().locator('summary').click();
+  const dlInlineWait = page.waitForEvent('download', { timeout: 8000 });
+  await page.locator('.qnotes').first().locator('button', { hasText: '导出 JSON' }).click();
+  const dlInline = await dlInlineWait;
+  const inlineExport = JSON.parse((await import('node:fs')).readFileSync(await dlInline.path(), 'utf8'));
+
+  eq('抽屉导出与内联导出条数相同（都是 5）', drawerExport.notes.length, inlineExport.notes.length);
+  eq('抽屉导出与内联导出的 notes 逐条相同（同一份数据）',
+    JSON.stringify(drawerExport.notes), JSON.stringify(inlineExport.notes));
+  eq('抽屉导出的 schemaVersion = 1', drawerExport.schemaVersion, 1);
+  eq('抽屉导出内容与 localStorage 里的整包一致',
+    JSON.stringify(drawerExport.notes),
+    JSON.stringify(await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('clab.notes.v1')).notes)));
+
+  /* ⑥b 导出之后：抽屉与锚点都显示「上次导出：X」，且都不再有警告 */
+  await ensureDrawer(true);
+  await page.waitForTimeout(150);
+  eq('导出之后抽屉不再有警告', await page.locator('.notes-drawer-warn').count(), 0);
+  ok('导出之后抽屉显示「上次导出：X」',
+    (await page.locator('.notes-drawer-meta').first().textContent()).indexOf('上次导出：') === 0,
+    await page.locator('.notes-drawer-meta').first().textContent());
+  await ensureDrawer(false);
+
+  await page.locator('.qnotes').first().locator('summary').click();  // 折叠一次再展开，触发重渲染
+  await page.locator('.qnotes').first().locator('summary').click();
+  ok('导出之后锚点显示「上次导出：X」',
+    (await page.locator('.qnotes .notes-meta').first().textContent()).indexOf('上次导出：') === 0,
+    await page.locator('.qnotes .notes-meta').first().textContent());
+  eq('导出之后锚点内仍然没有「还没导出过」警告',
+    await page.locator('.qnotes .notes-warn').count(), 0);
+
+  /* 收尾：清掉这一段造的数据，后面的断言（若有）从干净状态开始 */
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForTimeout(250);
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {
