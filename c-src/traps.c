@@ -89,6 +89,17 @@ int main(void)
     printf("malloc(SIZE_MAX)  = %s\n", huge == NULL ? "NULL" : "not NULL");
     free(huge);
 
+    /* ---- 7. integer / and % truncate toward zero, not toward floor ---- */
+    int na = -7, nb = 2;
+    int nq = na / nb;                    /* -3, not -4 */
+    int nr = na % nb;                    /* -1, not 1 */
+    printf("-7 / 2          = %d\n", nq);
+    printf("-7 %% 2          = %d\n", nr);
+    printf("7 / -2          = %d\n", 7 / -2);
+    printf("7 %% -2          = %d\n", 7 % -2);
+    /* INT_MIN / -1 overflows int, so it is UB in int; widen the left operand. */
+    long long n_min_div = (long long)INT_MIN / -1;
+    printf("INT_MIN/-1 (ll) = %lld\n", n_min_div);
     /* ------------- assertions: the page quotes these ------------- */
     assert(u_wrap == 0u);
     assert(big == 2147483648LL);
@@ -105,6 +116,13 @@ int main(void)
     assert(sizeof(Padded) == 12);
     assert(offsetof(Padded, b) == 4);
     assert(sizeof(Packed3) == 12);
+    /* division truncates toward zero; remainder takes the dividend's sign */
+    assert(nq == -3);
+    assert(nr == -1);
+    assert((na / nb) * nb + (na % nb) == na);
+    assert(7 / -2 == -3);
+    assert(7 % -2 == 1);
+    assert(n_min_div == 2147483648LL);
     assert(huge == NULL);
     return 0;
 }

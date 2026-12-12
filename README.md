@@ -202,7 +202,7 @@ index.html#panel=quiz&topic=t28&mode=topic
 
 **8. C 陷阱**
 
-八条「语法完全合法、跑起来结果不对劲」的坑，比语法本身更值得看。每条都是「错误写法 → 运行结果 → 为什么 → 正确写法」：
+九条「语法完全合法、跑起来结果不对劲」的坑，比语法本身更值得看。每条都是「错误写法 → 运行结果 → 为什么 → 正确写法」：
 
 | # | 坑 | 关键结论 |
 |---|---|---|
@@ -214,8 +214,9 @@ index.html#panel=quiz&topic=t28&mode=topic
 | 6 | malloc 不查返回值 | 失败返回 NULL，解引用就是段错误 |
 | 7 | 结构体对齐 | `{char; int; char}` 在 64 位下是 12 而不是 6，`offsetof` 才是真实偏移 |
 | 8 | 数组名不是指针 | `sizeof(arr)` 在函数内外结果不同（退化） |
+| 9 | 整数 / 和 % 的取整方向 | `-7 / 2` 是 `-3`（向零截断），`-7 % 2` 是 `-1`（余数符号跟被除数）；拿 `%` 的结果当非负下标会越界 |
 
-> 表里的数值不是从书上抄的，是 `c-src/traps.c` 真的用 gcc 跑出来的，那 8 条断言也在 CI 里跑。这也是为什么第 3 条写「假」——我第一版写成「真」，被断言挡下来了。
+> 表里的数值不是从书上抄的，是 `c-src/traps.c` 真的用 gcc 跑出来的，那 9 条断言也在 CI 里跑。这也是为什么第 3 条写「假」——我第一版写成「真」，被断言挡下来了。
 
 **9. 排序可视化**
 
@@ -557,16 +558,44 @@ CLAB_REQUIRE_E2E=1 node tools/e2e.mjs   # CI 用：找不到浏览器直接失�
 
 校验不通过就不会部署，所以线上不会是半成品。PR 只跑 verify + build，不部署。
 
-## 加一道题怎么做
+## 加内容怎么做（陷阱 / 题目 / 知识点）
 
-只改 `data/questions.json`，不动页面代码：
+**一律走 `tools/add-content.mjs`，不手改数据文件。** 手改最容易错的三件事——id 打错/重复、`topic` 指向不存在的知识点、字段少一个——都只会在 CI 里才红；而数据文件同时是构建输入，改错还会连带产物指纹不一致。这个工具把「先校验、后写入、失败一条都不写」变成一条命令：
 
-1. 在 `topics` 里加一个知识点（或复用一个已有的），拿到它的 `id`
-2. 在 `questions` 里追加一条，`topic` 填那个 id，`answer` 是正确选项的下标（0~3）
-3. 跑 `node tools/check-questions.mjs`——它会拦住字段缺失、id 重复、答案越界、选项重复、答案位置过度集中、题干里未转义的 `<` `>`
-4. 跑 `npm run build` 重新生成 `index.html`
+```bash
+node tools/add-content.mjs <kind> <file> [--dry-run]
 
-进度条上的知识点总数是从题库算出来的，会自动跟着变。
+# kind = trap | question | topic
+# file = .json（顶层数组，或 {traps|questions|topics:[...]}）
+#        或 .mjs/.js（export default [...]）
+# --dry-run  只校验、打印条数变化，不写任何文件
+```
+
+三类条目的 schema（与现有数据逐字段对齐，没有新造字段）：
+
+| kind | 目标文件 | 必填字段 |
+|---|---|---|
+| `trap` | `app/data/traps.js` | `title` `level`(1~3) `topic` `why` `bad` `good` `out`(每行 2 格) `note` |
+| `question` | `data/questions.json` → `questions[]` | `id` `topic` `difficulty`(1~3) `q` `options`(4 项) `answer`(0~3) `explain`(≥30 字) `whyNot`(4 项) |
+| `topic` | `data/questions.json` → `topics[]` | `id`(tNN) `name` `chapter`(必须在 `meta.chapters` 里) |
+
+几条被工具硬拦住的规则：
+
+- **`question` 的 `topic` 必须已存在于 `topics[].id`**。若是全新知识点，先导入 `topic` 再导入指向它的 `question`（导入 topic 时会提示「还没有对应题目」）。
+- **`trap` 的 `topic` 是「我的版本」笔记的关联键**：题库有对应题就填 `t01`..`t48`，没有就必须先在 `app/core/notes.js` 的 `EXTRA_TOPIC_IDS` 里登记一个 `trap-xxx` 专用 id（工具只校验，不改 `notes.js`，因为那是源码不是数据）。同一知识点只能挂一条陷阱。
+- **id 只许追加、不许插队**：`topics`/`questions` 现有文件按 id 升序，新 id 必须大于当前最大值。
+- **只追加，不改写**：合并后原有条目逐字节不变，`traps.js` 只多一个旧末条的逗号；`questions.json` 若被手工重排过（不是标准 2 空格序列化），工具拒绝重写，而不是把整个文件重排。
+- 写入后工具会回读自检（能解析、条数对、末条内容一致），不通过就**回滚**并报错。
+- 校验失败时逐条列出原因、退出码非 0、一个字节都不写。
+
+导入之后照旧：
+
+```bash
+npm run build              # 数据文件参与产物指纹，不重建 verify.sh 第一步就红灯
+node tools/test-add-content.mjs   # 只跑这一项的测试（verify.sh 里也会跑）
+```
+
+进度条上的知识点总数是从题库算出来的，会自动跟着变。工具自身的测试覆盖：合法条目合并成功、id 重复被拒、topic 不存在被拒、缺字段被拒、`--dry-run` 不落盘，另有一条守卫断言「测试全程不许写进真仓库的数据文件」。
 
 ## 怎么打开
 

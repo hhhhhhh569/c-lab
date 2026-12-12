@@ -3,6 +3,7 @@
 #   0) 构建一致性：根目录 index.html 必须等于「app/ + data/ 重建」的结果
 #   1) c-src 下六个 C 文件编译并运行，断言必须通过
 #   2) data/questions.json 题库结构与分布
+#   2.5) 内容导入工具：三类 schema 的校验与合并（加内容必须走它，不手改数据）
 #   3) core/ 纯函数对拍（KMP、抽题、进度、搜索、高亮、Godbolt、链表）
 #   4) ui/ 面板在 DOM 桩上的渲染（重点：表格行列数、四种抽题模式、错题本、进度条）
 #   5) node:test 单测：把核心纯函数按边界再覆盖一遍（reverseList / next / grade ...）
@@ -51,6 +52,13 @@ cd "$ROOT" || exit 1
 echo ""
 echo "===== 题库 questions.json ====="
 if node tools/check-questions.mjs; then echo "[OK] check-questions"; else echo "[FAIL] check-questions"; FAIL=1; fi
+
+echo ""
+echo "===== 内容导入工具（tools/add-content.mjs） ====="
+# 这一条同时是「加内容不许手改数据文件」这条约定的执行者：
+# 三类 schema 的校验、只追加不改写、--dry-run 不落盘、id 重复/topic 不存在/缺字段
+# 必须全被拦住。末尾还有一条守卫：测试全程不得写进真仓库的 data 文件。
+if node tools/test-add-content.mjs; then echo "[OK] add-content"; else echo "[FAIL] add-content"; FAIL=1; fi
 
 echo ""
 echo "===== core 纯函数 ====="

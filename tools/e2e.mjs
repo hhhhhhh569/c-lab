@@ -85,6 +85,14 @@ async function resolveBrowser() {
  * 因为这里的代码要先起浏览器才跑得到，没法单测；而判定的两条边界方向相反
  * （低了必须红、高了只提示），必须被断言锁住。
  */
+/*
+ * 陷阱条数从**数据文件**读，不在断言里写死 8。
+ * 理由：本仓库新增内容一律走 tools/add-content.mjs，加一条陷阱是常规操作；
+ * 断言写死数字会让「加内容」变成「顺带改 E2E」，而那种改动很容易顺手把数字
+ * 改错、或干脆把断言删掉。改成从 app/data/traps.js 读，加内容时零改 E2E。
+ */
+const TRAP_COUNT = (await import(new URL("../app/data/traps.js", import.meta.url).href)).TRAPS.length;
+
 const BASELINE = readBaseline(root, { file: process.env.CLAB_BASELINE_FILE || undefined });
 if (BASELINE.warning) console.log("WARN " + BASELINE.warning);
 const MIN_CASES = BASELINE.minCases;
@@ -283,10 +291,28 @@ try {
 
   /* ---------- 8. P3：C 陷阱 ---------- */
   await page.locator('.tab[data-panel="traps"]').click();
-  eq("8 条陷阱都渲染了", await page.locator("#trapList .pit").count(), 8);
+  eq("全部陷阱都渲染了", await page.locator("#trapList .pit").count(), TRAP_COUNT);
   await page.locator("#trapList .pit").first().locator(".pit-head").click();
   ok("点标题能展开", await page.locator("#trapList .pit").first().evaluate(
     (n) => n.classList.contains("open")));
+
+  /*
+   * 8.5 内容导入工具的端到端结果：**经 tools/add-content.mjs 导入的条目真的出现在页面上**。
+   * 这一条是「工具可用」的最终证明——schema 校验通过、文件写对了、构建进去了、
+   * 页面渲染出来了，四件事缺一条这里就红。用 data-topic 定位（标题会改，topic 不会）。
+   */
+  {
+    const imported = page.locator('#trapList .pit[data-topic="t06"]');
+    eq("导入的新陷阱有且只有一条（topic=t06）", await imported.count(), 1);
+    await imported.locator(".pit-head").click();
+    ok("导入的新陷阱能展开",
+      await imported.evaluate((n) => n.classList.contains("open")));
+    eq("导入的新陷阱结果表是 5 行（数据里写了几行就渲染几行）",
+      await imported.locator(".trap-out tbody tr").count(), 5);
+    ok("导入的新陷阱正文含关键结论「向零截断」",
+      (await imported.textContent()).indexOf("向零截断") !== -1);
+    await imported.locator(".pit-head").click();   // 收回去，别影响后面的断言
+  }
 
   /* ---------- 9. 全站搜索能命中新内容 ---------- */
   await page.locator("#searchInput").fill("整数溢出");

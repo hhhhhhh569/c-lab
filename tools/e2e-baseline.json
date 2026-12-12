@@ -7,8 +7,8 @@
     "校验：tools/check-baseline.mjs 拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 做双向比较——低于基准失败，高于基准只提示、不自动改。"
   ],
-  "minCases": 314,
-  "minE2ECases": 314,
+  "minCases": 318,
+  "minE2ECases": 318,
   "updatedAt": "2026-12-12",
   "history": [
     {
@@ -70,6 +70,11 @@
       "date": "2026-12-12",
       "minCases": 314,
       "note": "代码笔记第三阶段：全局笔记抽屉（聚合按 topic/mountId 分组计数、搜索命中集、页签级跳转 + 目标容器可见、抽屉导出与内联导出一致、锚点「还没导出过」警告收敛为抽屉唯一一份）"
+    },
+    {
+      "date": "2026-12-12",
+      "minCases": 318,
+      "note": "内容导入工具：经 add-content.mjs 导入的条目在页面上真的渲染出来（topic=t06 那条：可定位/可展开/结果表行数/关键结论）"
     }
   ]
 }
