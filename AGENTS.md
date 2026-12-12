@@ -106,6 +106,16 @@ env TMPDIR='C:/Users/qwe/.dsh/projects/c-lab/.tmpwork/tmp' \
 
   注意 GCM 用 `D:/` 正斜杠写法、**不要加 `!` 前缀**（纯路径不需要 shell 执行）。
 
+- **`github.com` 的 DNS 被污染时（2026-12-12 记）**：表现为 `git push` 报 `fatal: unable to access ...: Recv failure: Connection was reset` 或 `Failed to connect to github.com:443 after N ms`，而 **`api.github.com` 正常**（同一台机器 `curl https://api.github.com/` 返回 200）。查证：`nslookup github.com` 解析到 `20.247.166.64`（不可达），`ping` 100% loss；但对已知可用的 GitHub IP 用 `curl --resolve` 命中全部 200——**不是网络断了，是那一条 A 记录被指到了黑洞**。
+
+  绕过（不写配置、不改 `hosts`，一次性覆盖）：
+
+  ```bash
+  git -c http.curloptResolve=github.com:443:20.205.243.166 push origin main
+  ```
+
+  `http.curloptResolve` 直接传给底层 libcurl，优先于 DNS；实测这个版本的 git（2.56.0.windows.4.niugit）支持它。同理可先 `git -c http.curloptResolve=... ls-remote origin HEAD` 验通再推。**不要**把 IP 写进仓库 remote 或系统 hosts——IP 会变，且改 hosts 会影响整台机器上所有项目。
+
 ## 验证方式
 
 ```bash
