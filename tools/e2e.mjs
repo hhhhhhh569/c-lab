@@ -1376,6 +1376,30 @@ try {
   eq('陷阱笔记落盘的关联键是 topic=t31 / mountId=trap',
     storedTrap.map((n) => [n.topic, n.mountId]), [['t31', 'trap']]);
 
+  /*
+   * 笔记卡片的代码块必须真的**看得见**。
+   * 曾经这里写成 `color: var(--code)`（#0b0e13）配 `background: var(--bg)`（#0e1014），
+   * 两个颜色亮度几乎相同，代码文字等于隐形，而所有断言只看 DOM 文本所以全绿。
+   * 这里算的是浏览器解析后的实际颜色与相对亮度比，不是查类名。
+   */
+  {
+    const c = await t31Pit.locator('.trap-notes .notes-code-view').first().evaluate((n) => {
+      const cs = getComputedStyle(n);
+      const lum = (rgb) => {
+        const m = rgb.match(/\d+/g).map(Number).slice(0, 3).map((v) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
+      };
+      const a = lum(cs.color), b = lum(cs.backgroundColor);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      return { color: cs.color, bg: cs.backgroundColor, ratio: Math.round(ratio * 100) / 100 };
+    });
+    ok('笔记代码块的文字与背景对比度 >= 4.5（不是隐形字）', c.ratio >= 4.5,
+      JSON.stringify(c));
+  }
+
   // 刷新后仍在
   await page.reload();
   await page.waitForTimeout(300);

@@ -7,8 +7,8 @@
     "校验：tools/check-baseline.mjs 拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 做双向比较——低于基准失败，高于基准只提示、不自动改。"
   ],
-  "minCases": 334,
-  "minE2ECases": 334,
+  "minCases": 335,
+  "minE2ECases": 335,
   "updatedAt": "2026-12-13",
   "history": [
     {
@@ -80,6 +80,11 @@
       "date": "2026-12-13",
       "minCases": 334,
       "note": "第二批导入 4 条陷阱（switch 落空 t09 / free 不置空 t28 / 字符串字面量只读 trap-string-literal / 整数提升 trap-integer-promotion）：逐条 data-topic 定位、可展开、结果表行数、关键结论（+16 条断言）"
+    },
+    {
+      "date": "2026-12-13",
+      "minCases": 335,
+      "note": "笔记卡片代码块对比度断言：.notes-code-view 曾用 color:var(--code) 配 background:var(--bg)，两个深色几乎同亮度导致代码隐形；改为实测 RGB 相对亮度比 >= 4.5（+1 条）"
     }
   ]
 }
