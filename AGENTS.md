@@ -161,15 +161,34 @@ env TMPDIR='C:/Users/qwe/.dsh/projects/c-lab/.tmpwork/tmp' \
 
   注意 GCM 用 `D:/` 正斜杠写法、**不要加 `!` 前缀**（纯路径不需要 shell 执行）。
 
-- **`github.com` 的 DNS 被污染时（2026-12-12 记）**：表现为 `git push` 报 `fatal: unable to access ...: Recv failure: Connection was reset` 或 `Failed to connect to github.com:443 after N ms`，而 **`api.github.com` 正常**（同一台机器 `curl https://api.github.com/` 返回 200）。查证：`nslookup github.com` 解析到 `20.247.166.64`（不可达），`ping` 100% loss；但对已知可用的 GitHub IP 用 `curl --resolve` 命中全部 200——**不是网络断了，是那一条 A 记录被指到了黑洞**。
+- **`github.com` 连不上时（2026-12-12 首记，2026-12-13 修订）**：表现为 `git push` 报 `fatal: unable to access ...: Recv failure: Connection was reset` 或 `Failed to connect to github.com:443 after N ms`，而 **`api.github.com` 通常仍正常**（`curl https://api.github.com/` 返回 200）。**两种成因都要先分清**：
+  - **解析错**：`nslookup github.com` 给出的 IP 不可达（2026-12-12 那次解析到 `20.247.166.64`）。
+  - **解析对但 IP 不通**：2026-12-13 那次 `nslookup` 解析到 `20.205.243.166`（看起来正常），但 `curl --resolve github.com:443:20.205.243.166 https://github.com/` 8 秒超时返回 `000`——**DNS 没错，是这条 A 记录指向的那个 IP 本身现在不可达**。
 
-  绕过（不写配置、不改 `hosts`，一次性覆盖）：
+  ⚠️ **固定 IP 会过期，不要照抄**，而且过期得很快——实测三连：
+  - `20.205.243.166`：2026-12-12 实测可用 → 2026-12-13 16:4x 已超时（`000`）。
+  - `20.27.177.113`：2026-12-13 17:5x 正是靠它推上去的 → **同一天 18:2x 再探已连续两次超时（`000`）**，间隔不到一小时。
+  - `140.82.121.3`：12-13 两次探测均 `200`（2s 左右），但**不要因此就把它当永久值**。
+
+  还有一条判据：**「返回 200 但耗时贴着 `--max-time` 上限」= 边缘可用，不能算通**。上面第一次探测 `20.27.177.113` 打出 `200 8.001390s`（上限正好 8s），一小时后即彻底不通——所以挑候选时要按**耗时排序**，优先 2 秒级的，别只看 `http_code`。本文**不给出「永久可用 IP」**：写死任何一个，下次都可能把读的人带进同一个坑。
+
+  **策略：现场探测，用当前通的那个，不要写死。** 先探再推：
 
   ```bash
-  git -c http.curloptResolve=github.com:443:20.205.243.166 push origin main
+  # 1) 候选 = 当前 DNS 解析结果 + 几个 GitHub 常见段（按需增删，不要当成固定值）
+  IP=$(nslookup github.com 2>/dev/null | awk '/^Address: /{print $2}' | tail -1)
+  for ip in "$IP" 140.82.121.3 20.27.177.113 140.82.113.3; do
+      printf "%-16s " "$ip"
+      curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" --max-time 8 \
+           --resolve github.com:443:$ip https://github.com/
+  done
+  # 2) 挑返回 200 且**耗时最短**的那个，代入下面这条命令
+  git -c http.curloptResolve=github.com:443:<可用IP> push origin main
   ```
 
-  `http.curloptResolve` 直接传给底层 libcurl，优先于 DNS；实测这个版本的 git（2.56.0.windows.4.niugit）支持它。同理可先 `git -c http.curloptResolve=... ls-remote origin HEAD` 验通再推。**不要**把 IP 写进仓库 remote 或系统 hosts——IP 会变，且改 hosts 会影响整台机器上所有项目。
+  `http.curloptResolve` 直接传给底层 libcurl，优先于 DNS；实测这个版本 git（`2.56.0.windows.4.niugit`）支持它。也可以先 `git -c http.curloptResolve=... ls-remote origin HEAD` 验通再推。
+
+  **硬约定**：① 不要把任何 IP 写进仓库 remote、`.git/config` 或系统 `hosts`——IP 会变，改 hosts 还会影响整台机器上所有项目；② 不要把「这次探到的 IP」当成结论写进文档当永久依赖，只能记成「某日某 IP 曾可用」；③ 推送成功后如果发现文档里的候选 IP 又失效了，顺手把那一行换成当次探测的命令（**而不只是换一个新 IP**），免得下一个人再踩。
 
 ## 验证方式
 
