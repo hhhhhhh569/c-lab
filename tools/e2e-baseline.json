@@ -7,8 +7,8 @@
     "校验：tools/check-baseline.mjs 拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 做双向比较——低于基准失败，高于基准只提示、不自动改。"
   ],
-  "minCases": 371,
-  "minE2ECases": 371,
+  "minCases": 383,
+  "minE2ECases": 383,
   "updatedAt": "2026-12-13",
   "history": [
     {
@@ -95,6 +95,11 @@
       "date": "2026-12-13",
       "minCases": 371,
       "note": "第三批导入 3 条陷阱（Obsidian「C语言常见错误与坑」：定义处 * vs 使用处 * → t25 / int* 与 float* 基类型 → t26 / 只换形参的 swap → t20）：逐条 data-topic 定位、可展开、结果表行数、关键结论（+12 条）"
+    },
+    {
+      "date": "2026-12-13",
+      "minCases": 383,
+      "note": "第四批导入 3 条陷阱（Obsidian 同一篇笔记剩下 3 条：野指针 trap-wild-pointer / 整数当地址 trap-int-as-address / 漏写基类型 trap-pointer-decl-type）：逐条 data-topic 定位、可展开、结果表行数、关键结论（+12 条）；EXTRA_TOPIC_IDS 7 → 10"
     }
   ]
 }

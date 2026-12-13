@@ -221,7 +221,7 @@ const TRAPS_TEXT0 = readW("app/data/traps.js");
     batchIds: new Set(), batchTrapTopics: new Set(),
     trapTopics: new Set(["t31", "t21", "t05"]), trapTitles: new Set(["已有标题"])
   };
-  ok("EXTRA_TOPIC_IDS 被解析出来（7 条）", ctx.extraTopicIds.length === 7, JSON.stringify(ctx.extraTopicIds));
+  ok("EXTRA_TOPIC_IDS 被解析出来（10 条）", ctx.extraTopicIds.length === 10, JSON.stringify(ctx.extraTopicIds));
   ok("EXTRA_TOPIC_IDS 每条都是 trap- 前缀",
     ctx.extraTopicIds.every((x) => x.startsWith("trap-")), JSON.stringify(ctx.extraTopicIds));
 

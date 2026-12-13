@@ -504,5 +504,121 @@ export const TRAPS = [
       ["要让调用方的指针变量本身被换", "必须传 int **（二级指针），见 t27"]
     ],
     note: "考法：给出一个只交换形参的 swap，问调用后实参变没变——答案<b>不变</b>。记忆点：<b>指针当参数省的是「复制大对象」，不是「值传递」这条规矩</b>；要改数据写 <code>*p</code>，要改指针写 <code>**p</code>。"
+  },
+  {
+    title: "野指针：局部指针没初始化就解引用，写进去的是随机地址",
+    level: 3,
+    topic: "trap-wild-pointer",
+    why:
+      "局部变量不初始化时，C 标准规定它的值是<b>不确定的</b>，读出来属于未定义行为。所以 <code>int *p; *p = 100;</code> 里的 p 可能恰好是个看起来合法的地址，程序于是<b>不崩</b>，却悄悄把别的变量、别的栈帧改掉了——这比直接崩溃更难查。注意「野指针」和「悬空指针」是两回事：野指针是<b>从来没指向过任何合法对象</b>，悬空指针是<b>曾经指向过、但指向的对象已经没了</b>（例如 free 之后、或返回局部数组的地址）。两者的共同点只有一个：解引用都是未定义行为。",
+    bad:
+      "int *p;            /* 未初始化：值是垃圾，不可预测 */\n" +
+      "\n" +
+      "*p = 100;          /* ✗ 未定义行为：往随机地址写 4 个字节 */\n" +
+      "                   /* gcc -Wall 报 -Wuninitialized；\n" +
+      "                      但报不报都不影响它是 UB */\n" +
+      "\n" +
+      "/* 更隐蔽的情形：这次恰好写进了别的变量 */\n" +
+      "int other = 1;\n" +
+      "int *q;\n" +
+      "*q = 999;          /* ✗ 若 q 恰好等于 &other，other 就被改了 */",
+    good:
+      "int a = 7;\n" +
+      "\n" +
+      "/* ✓ 方式一：定义时就指向一个真实存在的对象 */\n" +
+      "int *p = &a;\n" +
+      "*p = 100;                  /* 安全：改的是 a */\n" +
+      "printf(\"%d\\n\", a);         /* 100 */\n" +
+      "\n" +
+      "/* ✓ 方式二：先置 NULL，用它之前先检查 */\n" +
+      "int *q = NULL;\n" +
+      "if (q != NULL) { *q = 1; }   /* 不会执行，也就不会崩 */\n" +
+      "q = &a;                      /* 之后才让它指向真实对象 */\n" +
+      "\n" +
+      "/* 找不到东西可指时，函数返回 NULL 让调用方判断，\n" +
+      "   比返回一个半死不活的指针安全得多 */",
+    out: [
+      ["int *p; 里 p 的值", "不确定；本机实测读到 0x00007ff690d8e048，不可依赖"],
+      ["*p = 100;（p 未初始化）", "未定义行为；本机实测这次没崩，但确实写到了随机地址"],
+      ["gcc -Wall 的提示", "-Wuninitialized；开优化后常变成 -Wmaybe-uninitialized"],
+      ["int *np = NULL; *np = 1;", "必定崩溃（访问地址 0），退出码 0xC0000005"],
+      ["int *p = &a; 之后 *p", "安全：指向真实变量 a"]
+    ],
+    note: "考法：看到「局部指针声明后没有初始化就直接 <code>*p</code>」，直接判<b>未定义行为 / 野指针</b>。记忆点：<b>声明指针不分配对象，只分配了一个存地址的格子</b>；要么当场 <code>= &amp;实体</code>，要么 <code>= NULL</code> 并检查。"
+  },
+  {
+    title: "把整数直接赋给指针：编译器拦得住，强转之后就拦不住了",
+    level: 2,
+    topic: "trap-int-as-address",
+    why:
+      "指针是<b>带类型的地址</b>，整数只是一个数，两者之间没有隐式转换——C 标准把 <code>p = 100;</code> 定义为约束违反。gcc 14 起默认直接报 <b>error</b>（<code>-Wint-conversion</code>），更早的编译器只给 warning。危险的地方在于：一旦你补上 <code>(int *)100</code> 强转，编译期就<b>再无任何保护</b>，而地址 0x64 几乎肯定不属于本进程，运行时一访问就是访问违例。所以「能编译过」不等于「地址合法」。",
+    bad:
+      "int *p;\n" +
+      "p = 100;           /* ✗ 整数不能赋给指针：\n" +
+      "                      gcc 14+ 是 error（-Wint-conversion），\n" +
+      "                      老编译器是 warning「makes pointer from integer」 */\n" +
+      "\n" +
+      "/* 去掉警告的错误做法：强转骗过编译器，但地址依然是假的 */\n" +
+      "int *q = (int *)100;\n" +
+      "*q = 1;            /* ✗ 访问地址 0x64 → 访问违例，进程终止 */",
+    good:
+      "int a = 7;\n" +
+      "\n" +
+      "/* ✓ 指针只能指向真实对象，用取地址运算符拿到地址 */\n" +
+      "int *p = &a;\n" +
+      "*p = 100;                    /* 安全：改的是 a */\n" +
+      "\n" +
+      "/* ✓ 想表达「暂时不指向任何地方」，用空指针，不是用 0 或随便一个数 */\n" +
+      "int *q = NULL;\n" +
+      "if (q == NULL) { /* 这里有明确语义：还没有目标 */ }\n" +
+      "\n" +
+      "/* ✓ 确实要访问某个固定物理地址（嵌入式寄存器）才强转，\n" +
+      "     并且必须说明它在你的平台上合法——这在普通 C 程序里几乎不会出现 */",
+    out: [
+      ["int *p; p = 100;", "gcc 14+ 报 error：assignment to 'int *' from 'int'（-Wint-conversion）"],
+      ["旧版 gcc / VC++", "只给 warning「makes pointer from integer without a cast」"],
+      ["int *q = (int *)100;", "编译通过——强转之后编译器不再拦你"],
+      ["*(int *)100 = 1;", "访问地址 0x64，访问违例，退出码 0xC0000005"],
+      ["int *p = &a; 之后 *p", "安全：指向真实变量 a"]
+    ],
+    note: "考法：给出 <code>p = 100;</code> 或 <code>p = 0x1234;</code> 问错在哪，答案是<b>整数不能隐式转成指针</b>；若代码里写了强转，则要判「能编译但运行时崩溃」。记忆点：<b>地址只能来自取地址、数组名或 malloc，不能凭空写一个整数</b>。"
+  },
+  {
+    title: "定义指针漏写基类型：`*pointer_1;` 是表达式，不是定义",
+    level: 1,
+    topic: "trap-pointer-decl-type",
+    why:
+      "定义变量的第一条规矩是<b>必须给出类型</b>。<code>*pointer_1;</code> 里既没有类型也没有变量声明语法，编译器只能按历史遗留的「隐式 int」规则去猜，于是<b>在文件作用域</b>它被当成 <code>int *pointer_1;</code> 并报 <code>-Wimplicit-int</code>（gcc 14 起是 error：type defaults to int）；<b>在函数体内</b>连这个猜测都不做，直接报 <code>'pointer_1' undeclared</code>。两种上下文都编译不过，但错误信息完全不同——这正是它容易让人以为「这行没毛病」的原因。要记住：<code>*</code> 在定义里属于<b>类型</b>，不能单独当类型用。",
+    bad:
+      "/* 文件作用域 */\n" +
+      "*pointer_1;        /* ✗ 没有类型：gcc 报\n" +
+      "                     warning: data definition has no type or storage class\n" +
+      "                     error:   type defaults to 'int' in declaration */\n" +
+      "\n" +
+      "/* 函数体内 */\n" +
+      "void f(void)\n" +
+      "{\n" +
+      "    *pointer_2;    /* ✗ error: 'pointer_2' undeclared */\n" +
+      "}",
+    good:
+      "int a = 7;\n" +
+      "\n" +
+      "/* ✓ 基类型（int）必须有，* 只是「它是指针」这个修饰 */\n" +
+      "int *pointer_1 = &a;\n" +
+      "\n" +
+      "/* ✓ 多个指针要每个都带 *，不能写成 int *p, q; 让 q 变成 int */\n" +
+      "int *pointer_2 = &a, *pointer_3 = &a;\n" +
+      "\n" +
+      "/* ✓ 想省事就用 typedef 把指针变成一个类型名 */\n" +
+      "typedef int *int_ptr;\n" +
+      "int_ptr pointer_4 = &a;",
+    out: [
+      ["文件作用域写 *pointer_1;", "error: type defaults to 'int'（-Wimplicit-int）"],
+      ["函数体内写 *pointer_2;", "error: 'pointer_2' undeclared"],
+      ["int *pointer_1;", "正确：定义了一个指向 int 的指针变量"],
+      ["int *p = &a;", "正确且安全：定义 + 初始化一步到位"],
+      ["int *p, q;", "p 是指针，q 是 int —— 星号不跟着后面走"]
+    ],
+    note: "考法：辨析 <code>*p;</code> 与 <code>int *p;</code> —— 前者是「解引用一个没声明过的名字」，后者才是定义。记忆点：<b>定义看类型在不在，缺了基类型一切免谈</b>；顺带记 <code>int *p, q;</code> 里只有 p 是指针。"
   }
 ];

@@ -364,6 +364,30 @@ try {
     }
   }
 
+  /*
+   * 8.8 第四批经 tools/add-content.mjs 导入的陷阱（同一篇 Obsidian 笔记剩下 3 条：
+   * 野指针未初始化 / 整数当地址 / 定义漏写基类型）。这三条题库没有对应题，
+   * topic 是 EXTRA_TOPIC_IDS 里新登记的 trap-* 专用 id（白名单 7 → 10）。
+   */
+  {
+    const batch = [
+      ["trap-wild-pointer", "未定义行为", 5],
+      ["trap-int-as-address", "地址", 5],
+      ["trap-pointer-decl-type", "基类型", 5]
+    ];
+    for (const [topic, keyword, rows] of batch) {
+      const pit = page.locator(`#trapList .pit[data-topic="${topic}"]`);
+      eq(`导入的陷阱 ${topic} 有且只有一条`, await pit.count(), 1);
+      await pit.locator(".pit-head").click();
+      ok(`导入的陷阱 ${topic} 能展开`,
+        await pit.evaluate((n) => n.classList.contains("open")));
+      eq(`导入的陷阱 ${topic} 结果表行数`, await pit.locator(".trap-out tbody tr").count(), rows);
+      ok(`导入的陷阱 ${topic} 正文含关键结论「${keyword}」`,
+        (await pit.textContent()).indexOf(keyword) !== -1);
+      await pit.locator(".pit-head").click();   // 收回去
+    }
+  }
+
   /* ---------- 9. 全站搜索能命中新内容 ---------- */
   await page.locator("#searchInput").fill("整数溢出");
   await page.waitForTimeout(300);

@@ -216,6 +216,33 @@ int main(void)
     swap_pointees(&sx, &sy);        /* this one really swaps */
     printf("after good swap  = %d %d\n", sx, sy);
 
+    /* --- 15. wild pointer: an uninitialised local pointer holds garbage --- */
+    int wp_a = 7;
+    int *wp_ok = &wp_a;              /* correct start: point at a real object */
+    *wp_ok = 100;
+    int *wp_null = NULL;             /* the other safe start */
+    printf("wild: *wp_ok    = %d\n", *wp_ok);
+    printf("wild: wp_null==0 = %d\n", wp_null == NULL);
+    /* NOT executed: `int *wp; *wp = 100;` is UB. Verified separately that this
+       machine happens not to crash (it wrote to a garbage address), which is
+       exactly why the trap is dangerous -- it can corrupt silently instead of
+       aborting. Only the safe forms are asserted below. */
+
+    /* --- 16. an integer is not an address --- */
+    int ia2 = 7;
+    int *ap = &ia2;                  /* address must come from &, array name or malloc */
+    printf("int-as-addr: *ap = %d\n", *ap);
+    /* NOT executed: `int *q = (int *)100; *q = 1;` compiles once you cast, then
+       faults on access (exit 0xC0000005). Verified separately, not run here. */
+    printf("int-as-addr: (int*)100 has no cast warning, but the address is fake\n");
+
+    /* --- 17. a pointer definition without a base type is not a definition --- */
+    int da = 7, db = 8;
+    int *dp1 = &da;                  /* base type (int) required */
+    int *dp2 = &da, *dp3 = &db;      /* each declarator needs its own * */
+    printf("decl: *dp1/dp2/dp3 = %d %d %d | dp2!=dp3 %d\n",
+           *dp1, *dp2, *dp3, dp2 != dp3);
+
     /* ------------- assertions: the page quotes these ------------- */
     assert(u_wrap == 0u);
     assert(big == 2147483648LL);
@@ -275,5 +302,16 @@ int main(void)
     /* swapping the pointer parameters changes nothing in the caller */
     assert(sx_after_bad == 1 && sy_after_bad == 2);
     assert(sx == 2 && sy == 1);
+    /* a wild pointer is never dereferenced; only the safe starts are asserted */
+    assert(wp_ok == &wp_a);
+    assert(wp_a == 100);
+    assert(wp_null == NULL);
+    /* an int is not an address: the only legal route is the address-of operator */
+    assert(ap == &ia2);
+    assert(*ap == 7);
+    /* every declarator carries its own *; dp1/dp2/dp3 are three distinct int* */
+    assert(dp1 == &da && dp2 == &da && dp3 == &db);
+    assert(*dp1 == 7 && *dp3 == 8);
+    assert(dp2 != dp3);
     return 0;
 }

@@ -40,7 +40,10 @@ export const EXTRA_TOPIC_IDS = Object.freeze([
   "trap-macro-parens",
   "trap-malloc-check",
   "trap-string-literal",
-  "trap-integer-promotion"
+  "trap-integer-promotion",
+  "trap-wild-pointer",
+  "trap-int-as-address",
+  "trap-pointer-decl-type"
 ]);
 
 /** 关联键是否合法：题库里的 t-id，或挂载点专用 id。没有题库清单时不做检查（放行）。 */
