@@ -417,7 +417,10 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
   ok("每一步都有顺序表数组快照", steps.every((s) => Array.isArray(s.arr) && s.arr.length >= 4));
   ok("每一步都有链表结点快照", steps.every((s) => Array.isArray(s.nodes) && s.nodes.length >= 4));
   ok("每一步都有箭头与 head", steps.every((s) => Array.isArray(s.arrows) && typeof s.head === "number"));
-  eq("左右步数一致（同一数组驱动）", steps.length, steps.length);
+  // 不用 steps.length === steps.length 这种恒真断言：真正要锁的是
+  // 「同一步对象里两侧快照都在」，这样左右才不可能各走各的步数。
+  eq("每一步都同时带两侧快照（左右不可能不同步）",
+    steps.filter((s) => Array.isArray(s.arr) && Array.isArray(s.nodes)).length, steps.length);
   const last = steps[steps.length - 1];
   eq("顺序表最终在头部插入 X", last.arr.slice(0, 2), ["X", "A"]);
   eq("链表最终 X 是 head", last.nodes[last.head], "X");
