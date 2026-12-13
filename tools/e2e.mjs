@@ -314,6 +314,31 @@ try {
     await imported.locator(".pit-head").click();   // 收回去，别影响后面的断言
   }
 
+  /*
+   * 8.6 第二批经 tools/add-content.mjs 导入的陷阱（switch 落空 / free 不置空 /
+   * 字符串字面量只读 / 整数提升）。做法与 8.5 一致：按 data-topic 定位、展开、
+   * 数结果表行数、查正文里的关键结论——行数不是抄的，是 traps.js 里真实写了几行。
+   */
+  {
+    const batch = [
+      ["t09", "落空", 6],
+      ["t28", "不会把指针置空", 5],
+      ["trap-string-literal", "只读段", 6],
+      ["trap-integer-promotion", "整数提升", 7]
+    ];
+    for (const [topic, keyword, rows] of batch) {
+      const pit = page.locator(`#trapList .pit[data-topic="${topic}"]`);
+      eq(`导入的陷阱 ${topic} 有且只有一条`, await pit.count(), 1);
+      await pit.locator(".pit-head").click();
+      ok(`导入的陷阱 ${topic} 能展开`,
+        await pit.evaluate((n) => n.classList.contains("open")));
+      eq(`导入的陷阱 ${topic} 结果表行数`, await pit.locator(".trap-out tbody tr").count(), rows);
+      ok(`导入的陷阱 ${topic} 正文含关键结论「${keyword}」`,
+        (await pit.textContent()).indexOf(keyword) !== -1);
+      await pit.locator(".pit-head").click();   // 收回去
+    }
+  }
+
   /* ---------- 9. 全站搜索能命中新内容 ---------- */
   await page.locator("#searchInput").fill("整数溢出");
   await page.waitForTimeout(300);

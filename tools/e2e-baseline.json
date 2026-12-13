@@ -7,9 +7,9 @@
     "校验：tools/check-baseline.mjs 拒绝低于历史最高值的改动；",
     "      tools/e2e.mjs 做双向比较——低于基准失败，高于基准只提示、不自动改。"
   ],
-  "minCases": 318,
-  "minE2ECases": 318,
-  "updatedAt": "2026-12-12",
+  "minCases": 334,
+  "minE2ECases": 334,
+  "updatedAt": "2026-12-13",
   "history": [
     {
       "date": "2026-12-06",
@@ -75,6 +75,11 @@
       "date": "2026-12-12",
       "minCases": 318,
       "note": "内容导入工具：经 add-content.mjs 导入的条目在页面上真的渲染出来（topic=t06 那条：可定位/可展开/结果表行数/关键结论）"
+    },
+    {
+      "date": "2026-12-13",
+      "minCases": 334,
+      "note": "第二批导入 4 条陷阱（switch 落空 t09 / free 不置空 t28 / 字符串字面量只读 trap-string-literal / 整数提升 trap-integer-promotion）：逐条 data-topic 定位、可展开、结果表行数、关键结论（+16 条断言）"
     }
   ]
 }

@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <limits.h>
 #include <stddef.h>
+#include <string.h>
 #include <assert.h>
 
 /* ---- trap: macro without parentheses around the argument ---- */
@@ -28,6 +29,24 @@ static int bump(void) { g_calls++; return 1; }
 
 typedef struct { char a; int b; char c; } Padded;      /* padded to 12 */
 typedef struct { int a; int b; int c; } Packed3;       /* 12, no padding */
+
+/* ---- trap: switch without break falls through every following case ---- */
+static void grade(int score, char *buf, size_t cap)
+{
+    size_t n = 0;
+    buf[0] = '\0';
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
+    switch (score / 10) {
+        case 10:
+        case 9:  n += (size_t)snprintf(buf + n, cap - n, "A ");
+        case 8:  n += (size_t)snprintf(buf + n, cap - n, "B ");
+        case 7:  n += (size_t)snprintf(buf + n, cap - n, "C ");
+        default: n += (size_t)snprintf(buf + n, cap - n, "D ");
+    }
+#pragma GCC diagnostic pop
+    (void)n;
+}
 
 int main(void)
 {
@@ -100,6 +119,52 @@ int main(void)
     /* INT_MIN / -1 overflows int, so it is UB in int; widen the left operand. */
     long long n_min_div = (long long)INT_MIN / -1;
     printf("INT_MIN/-1 (ll) = %lld\n", n_min_div);
+
+    /* ---- 8. switch without break falls through ---- */
+    char gbuf[32];
+    grade(95, gbuf, sizeof gbuf);  printf("grade(95)       = %s\n", gbuf);
+    grade(85, gbuf, sizeof gbuf);  printf("grade(85)       = %s\n", gbuf);
+    grade(55, gbuf, sizeof gbuf);  printf("grade(55)       = %s\n", gbuf);
+
+    /* ---- 9. free() does not null the pointer ---- */
+    int *fp = malloc(sizeof *fp);
+    assert(fp != NULL);
+    *fp = 42;
+    free(fp);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wuse-after-free"
+    int fp_null = (fp == NULL);
+#pragma GCC diagnostic pop
+    printf("p==NULL after free = %d\n", fp_null);
+
+    /* ---- 10. string literal is read-only; char[] is a writable copy ---- */
+    char lit_arr[] = "abc";
+    const char *lit_ptr = "abc";
+    lit_arr[0] = 'x';                       /* legal: writes the local copy */
+    printf("sizeof(\"abc\")    = %zu\n", sizeof("abc"));
+    printf("strlen(\"abc\")    = %zu\n", strlen("abc"));
+    printf("sizeof(lit_arr)   = %zu\n", sizeof lit_arr);
+    printf("sizeof(lit_ptr)   = %zu\n", sizeof lit_ptr);
+    printf("lit_arr after w   = %s\n", lit_arr);
+    /* NOT executed: lit_ptr[0] = 'x' is undefined behaviour (write to .rodata)
+       and would kill this test binary before the asserts below. */
+
+    /* ---- 11. integer promotion: char/short become int before arithmetic ---- */
+    unsigned char uc = 255;
+    int uc_plus = uc + 1;                    /* 256: promoted to int */
+    unsigned char uc_wrapped = (unsigned char)(uc + 1);   /* 0: wraps on assignment */
+    unsigned char flags = 0x0F;
+    int inv = ~flags;                        /* -16: ~ applies to the int */
+    unsigned int inv_masked = ~(unsigned int)flags & 0xFFu;   /* 240 */
+    unsigned short us = 65535;
+    int us_plus = us + 1;                    /* 65536 */
+    printf("uc+1             = %d\n", uc_plus);
+    printf("sizeof(uc+1)     = %zu\n", sizeof(uc + 1));
+    printf("(unsigned char)  = %u\n", uc_wrapped);
+    printf("~flags           = %d\n", inv);
+    printf("~flags & 0xFF    = %u\n", inv_masked);
+    printf("us+1             = %d\n", us_plus);
+
     /* ------------- assertions: the page quotes these ------------- */
     assert(u_wrap == 0u);
     assert(big == 2147483648LL);
@@ -124,5 +189,28 @@ int main(void)
     assert(7 % -2 == 1);
     assert(n_min_div == 2147483648LL);
     assert(huge == NULL);
+
+    /* switch falls through: 95 -> "A B C D", 85 -> "B C D", 55 -> "D" */
+    grade(95, gbuf, sizeof gbuf);
+    assert(strcmp(gbuf, "A B C D ") == 0);
+    grade(85, gbuf, sizeof gbuf);
+    assert(strcmp(gbuf, "B C D ") == 0);
+    grade(55, gbuf, sizeof gbuf);
+    assert(strcmp(gbuf, "D ") == 0);
+    /* free() does not null the pointer it is given */
+    assert(fp_null == 0);
+    /* string literals are read-only by rule; the array form is a writable copy */
+    assert(sizeof("abc") == 4);
+    assert(strlen("abc") == 3);
+    assert(sizeof lit_arr == 4);
+    assert(sizeof lit_ptr == 8);
+    assert(strcmp(lit_arr, "xbc") == 0);
+    /* integer promotion happens before arithmetic; wrapping happens on assignment */
+    assert(uc_plus == 256);
+    assert(sizeof(uc + 1) == sizeof(int));
+    assert(uc_wrapped == 0);
+    assert(inv == -16);
+    assert(inv_masked == 240u);
+    assert(us_plus == 65536);
     return 0;
 }

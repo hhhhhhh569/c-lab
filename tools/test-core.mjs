@@ -1946,9 +1946,10 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     TRAPS.every((t) => t.topic !== t.title && !/[\u4e00-\u9fa5]/.test(t.topic)),
     JSON.stringify(TRAPS.map((t) => [t.topic, t.title])));
   eq("陷阱 topic 两两不重复", new Set(TRAPS.map((t) => t.topic)).size, TRAPS.length);
-  eq("EXTRA_TOPIC_IDS 恰好是那 5 条题库里没有对应题的陷阱",
+  eq("EXTRA_TOPIC_IDS 恰好是那 7 条题库里没有对应题的陷阱",
     EXTRA_TOPIC_IDS.slice(),
-    ["trap-unsigned-overflow", "trap-sign-compare", "trap-short-circuit", "trap-macro-parens", "trap-malloc-check"]);
+    ["trap-unsigned-overflow", "trap-sign-compare", "trap-short-circuit", "trap-macro-parens",
+      "trap-malloc-check", "trap-string-literal", "trap-integer-promotion"]);
 
   /* 同一 topic 下，trap 与 quiz-explain 两个 mountId 必须互不串门 */
   const ta = addNote([], { title: "陷阱版", code: "x", topic: "t31", mountId: "trap" },

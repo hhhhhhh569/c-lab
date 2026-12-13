@@ -38,7 +38,9 @@ export const EXTRA_TOPIC_IDS = Object.freeze([
   "trap-sign-compare",
   "trap-short-circuit",
   "trap-macro-parens",
-  "trap-malloc-check"
+  "trap-malloc-check",
+  "trap-string-literal",
+  "trap-integer-promotion"
 ]);
 
 /** 关联键是否合法：题库里的 t-id，或挂载点专用 id。没有题库清单时不做检查（放行）。 */

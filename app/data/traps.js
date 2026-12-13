@@ -241,5 +241,163 @@ export const TRAPS = [
       ["INT_MIN / -1", "UB（x86 上是 SIGFPE 崩溃）"]
     ],
     note: "考法：给一段含负数 / 与 % 的代码问输出，或问「为什么用 % 取下标会越界」。记两条：商向零截断；余数符号同被除数。"
+  },
+  {
+    title: "switch 少了 break 会「落空」到下一个 case，一直执行到底",
+    level: 2,
+    topic: "t09",
+    why:
+      "switch 只是<b>跳转表加顺序执行</b>：匹配到某个 case 之后，就从那里一条条往下执行，直到遇见 <code>break</code>、<code>return</code> 或 <code>}</code>。所以「少写一个 break」不是漏掉一次判断，而是<b>把后面所有 case 的语句都执行一遍</b>。反过来说，多个 case 标签挨着写（<code>case 10: case 9:</code>）是<b>故意</b>利用落空表达「这几个值共用一段代码」，这是标准规定的行为，不是 bug——落空本身没有错，错的是没想清楚要不要落空。",
+    bad:
+      "/* 按分数打等级，每个 case 都忘了 break */\n" +
+      "void grade(int score) {\n" +
+      "    switch (score / 10) {\n" +
+      "        case 10:\n" +
+      "        case 9:  printf(\"A \");\n" +
+      "        case 8:  printf(\"B \");\n" +
+      "        case 7:  printf(\"C \");\n" +
+      "        default: printf(\"D \");\n" +
+      "    }\n" +
+      "    printf(\"\\n\");\n" +
+      "}\n" +
+      "\n" +
+      "/* grade(95) 打出 \"A B C D\"，不是只打 A */\n" +
+      "/* grade(85) 打出 \"B C D\"，也不是只打 B */\n" +
+      "/* 分数越高，落的空越多 —— 结果完全反了 */",
+    good:
+      "void grade(int score) {\n" +
+      "    switch (score / 10) {\n" +
+      "        case 10:\n" +
+      "        case 9:  printf(\"A \"); break;   /* 两个标签落空到同一段，这才是故意落空 */\n" +
+      "        case 8:  printf(\"B \"); break;\n" +
+      "        case 7:  printf(\"C \"); break;\n" +
+      "        default: printf(\"D \");          /* default 在最后，可以省掉 break */\n" +
+      "    }\n" +
+      "    printf(\"\\n\");\n" +
+      "}\n" +
+      "\n" +
+      "/* grade(95) -> \"A \"，grade(85) -> \"B \"，grade(55) -> \"D \" */",
+    out: [
+      ["grade(95)（case 10 落空到 9）", "A B C D（四段全执行，不是只打 A）"],
+      ["grade(100)", "A B C D"],
+      ["grade(85)", "B C D"],
+      ["grade(72)", "C D"],
+      ["grade(55)", "D（只命中 default）"],
+      ["grade(0)", "D"]
+    ],
+    note: "考法：给一段缺 break 的 switch 问输出，必须<b>从命中的 case 起按顺序一路写完</b>，别只写一个分支。gcc 的 <code>-Wimplicit-fallthrough</code> 正是为这个坑准备的——故意落空时写注释 <code>/* fall through */</code> 表明意图，不要顺手把警告关掉。"
+  },
+  {
+    title: "free 只把内存还给分配器，不会把指针置空：悬空指针与重复释放",
+    level: 3,
+    topic: "t28",
+    why:
+      "<code>free(p)</code> 归还的是 <b>p 指向的那块内存</b>，变量 p 自己一个字节都不动——标准的原型是 <code>void free(void *ptr)</code>，按值传参，它<b>没有能力</b>改你的 p。所以释放之后 p 里还是原来那个地址，只是那块地址已经不归你了：可能被下一次 <code>malloc</code> 立刻拿去用，也可能已经还给操作系统。这时再读写叫 <b>use-after-free</b>，再 <code>free</code> 一次叫 <b>double free</b>，两者都是未定义行为。唯一能兜住的安全网是你自己 <code>p = NULL</code>，因为 <code>free(NULL)</code> 是标准明确允许的「什么都不做」。",
+    bad:
+      "int *p = malloc(sizeof *p);\n" +
+      "if (p == NULL) return -1;\n" +
+      "*p = 42;\n" +
+      "free(p);\n" +
+      "\n" +
+      "/* 1) p 还是原来的地址，但内存已经不归你 */\n" +
+      "printf(\"%d\\n\", *p);   /* use-after-free：UB，常读到别人刚写进去的数据 */\n" +
+      "\n" +
+      "/* 2) 再释放一次：堆结构被破坏，进程通常直接终止 */\n" +
+      "free(p);              /* double free：gcc 会报 -Wuse-after-free */",
+    good:
+      "int *p = malloc(sizeof *p);\n" +
+      "if (p == NULL) return -1;\n" +
+      "*p = 42;\n" +
+      "printf(\"%d\\n\", *p);   /* 该用的时候用 */\n" +
+      "free(p);\n" +
+      "p = NULL;             /* 立刻置空：以后误用是空指针解引用，当场崩得明白 */\n" +
+      "\n" +
+      "/* 置空之后重复释放是安全的：free(NULL) 什么都不做 */\n" +
+      "free(p);\n" +
+      "\n" +
+      "/* 工程上再用一层 if 兜住「可能已经被释放」的路径 */\n" +
+      "if (p) { free(p); p = NULL; }",
+    out: [
+      ["free(p) 之后 p == NULL", "0（假）——free 根本不改指针的值"],
+      ["free(p) 之后 *p", "未定义行为；实测常读到 0，或下一次 malloc 写进去的值"],
+      ["紧接着 malloc 同尺寸", "实测拿到同一块地址，旧指针读到的就是新数据（不保证）"],
+      ["free(p) 第二次", "0xC0000374 堆损坏，进程终止（glibc 下是 abort）"],
+      ["free(NULL)", "合法，什么都不做"]
+    ],
+    note: "考法：读代码题里看到 free 之后还有 <code>*p</code>、或第二次 <code>free(p)</code>，直接判「未定义行为 / 崩溃」。工程规范一句话：<b>释放后立即置 NULL</b>，释放前用 <code>if (p)</code> 兜住重复释放。"
+  },
+  {
+    title: "字符串字面量放在只读段，改它会崩；char s[] 才是可写的副本",
+    level: 2,
+    topic: "trap-string-literal",
+    why:
+      "字符串字面量 <code>\"abc\"</code> 在标准里的类型是 <code>char[4]</code>（注意：<b>不是</b> <code>const char[4]</code>），看起来能写，但 C11 6.4.5 明确规定<b>修改字符串字面量是未定义行为</b>——编译器把它放进只读段（.rodata），页表上就是只读权限，写它就是访问违例。<code>char *s = \"abc\";</code> 只是让 s <b>指向</b>那块只读内存；<code>char s[] = \"abc\";</code> 才会在栈上分配 4 个字节并把内容<b>复制</b>过来。另一个后果：相同的字面量可能被合并成同一块内存，所以两个字面量的地址相不相等是未规定的。",
+    bad:
+      "char *s = \"abc\";\n" +
+      "s[0] = 'x';              /* 写只读段：段错误，进程直接终止 */\n" +
+      "\n" +
+      "/* 更隐蔽的版本：函数本身没写错，错在调用方传了字面量 */\n" +
+      "void upper(char *t) {\n" +
+      "    for (; *t; ++t) if (*t >= 'a' && *t <= 'z') *t -= 32;\n" +
+      "}\n" +
+      "upper(\"hello\");          /* 编译通过，运行时崩 */",
+    good:
+      "char s[] = \"abc\";       /* 栈上 4 字节的副本，可写 */\n" +
+      "s[0] = 'x';              /* 合法 -> \"xbc\" */\n" +
+      "\n" +
+      "char buf[] = \"hello\";    /* 让 upper 改副本 */\n" +
+      "upper(buf);\n" +
+      "\n" +
+      "/* 不打算改的字符串一律加 const，让编译器替你把关 */\n" +
+      "size_t len(const char *t);",
+    out: [
+      ["sizeof(\"abc\")", "4（3 个可见字符 + 结尾的 '\\0'）"],
+      ["char *s = \"abc\"; s[0] = 'x';", "编译通过，运行即崩（本机 0xC0000005 访问冲突）"],
+      ["char s[] = \"abc\"; s[0] = 'x';", "合法，s 变成 \"xbc\""],
+      ["sizeof(s)（s 声明为 char[4]）", "4"],
+      ["sizeof(p)（p 声明为 char *）", "8（64 位下指针大小）"],
+      ["两个字面量 p == q", "未规定：可能被合并成同一块，也可能各存一份"]
+    ],
+    note: "考法：问 <code>char *s = \"abc\"</code> 与 <code>char s[] = \"abc\"</code> 的区别，或问「下面哪句会崩 / 是 UB」。答题要点：前者是指针指向只读段、只能读；后者是数组拿到了可写副本，<code>sizeof</code> 一个是 8 一个是 4。"
+  },
+  {
+    title: "char / short 参与运算前先提升成 int，回绕发生在赋值那一刻",
+    level: 3,
+    topic: "trap-integer-promotion",
+    why:
+      "C 的<b>整数提升</b>（integer promotion）规定：<code>char</code>、<code>signed char</code>、<code>unsigned char</code>、<code>short</code>、<code>unsigned short</code> 这些<b>秩低于 int</b> 的类型，只要 <code>int</code> 装得下它的全部取值范围，就先转成 <code>int</code> 再参与运算。所以 <code>unsigned char uc = 255;</code> 时，<code>uc + 1</code> 里的 uc 已经是 <code>int</code> 的 255，结果是 <b>256</b>，<b>根本不会回绕</b>；<code>~uc</code> 也不是你以为的 0 或 255，而是 <code>~255 = -256</code>。只有把结果赋回 <code>unsigned char</code> 时，才对 256 取模变成 0——<b>回绕发生在赋值，不在运算</b>。这就是「8 位加法会溢出」这个直觉在 C 里失效的原因。",
+    bad:
+      "unsigned char uc = 255;\n" +
+      "unsigned char a = uc + 1;   /* uc 先提升成 int 算得 256，赋回 char 才取模 -> 0 */\n" +
+      "printf(\"%d\\n\", uc + 1);   /* 打 256，不是 0：运算的位宽根本不是 8 位 */\n" +
+      "\n" +
+      "unsigned char flags = 0x0F;\n" +
+      "printf(\"%d\\n\", ~flags);   /* -16，不是 240：~ 作用在提升后的 int 上 */\n" +
+      "\n" +
+      "/* 真踩过的版本：以为 unsigned char 相减不会出负数 */\n" +
+      "unsigned char x = 1, y = 2;\n" +
+      "if (x - y < 0) { /* 会进来：提升成 int 后是 -1 */ }",
+    good:
+      "unsigned char uc = 255;\n" +
+      "int wide = uc + 1;                         /* 256：这才是真正的运算结果 */\n" +
+      "unsigned char wrap = (unsigned char)(uc + 1);  /* 显式截断 -> 0，把回绕写明白 */\n" +
+      "\n" +
+      "unsigned char flags = 0x0F;\n" +
+      "unsigned int inv = ~(unsigned int)flags & 0xFFu;  /* -> 240，掩码截到 8 位 */\n" +
+      "printf(\"%u\\n\", inv);\n" +
+      "\n" +
+      "/* 想按有无符号比较就两边都显式转换，别依赖隐式提升 */\n" +
+      "unsigned char x = 1, y = 2;\n" +
+      "if ((int)x - (int)y < 0) { /* -1 < 0，真 */ }",
+    out: [
+      ["uc = 255; uc + 1", "256（int），不是 0"],
+      ["sizeof(uc + 1)", "4（提升成 int 了）"],
+      ["(unsigned char)(uc + 1)", "0（取模发生在赋值/强制转换时）"],
+      ["~flags（flags 是 0x0F 的 unsigned char）", "-16，sizeof 是 4"],
+      ["~(unsigned int)flags & 0xFFu", "240"],
+      ["unsigned short us = 65535; us + 1", "65536（int，不是 0）"],
+      ["(char)200（本机 char 有符号）", "-56；char 的符号性由实现定义"]
+    ],
+    note: "考法：给一段 <code>unsigned char</code> / <code>short</code> 参与的表达式问输出，先问自己「这一步是在 int 里算还是在小类型里算」。记一句：<b>运算在 int 里，回绕在赋值时</b>；<code>~</code> 之类按位运算作用在小类型上，一定要先掩码。"
   }
 ];
