@@ -377,6 +377,96 @@ export function reverseOp(list0) {
 }
 
 /**
+ * 顺序表 vs 链表「头部插入」的并排对比步骤（P12）。
+ *
+ * 这里只产出数据，不碰 DOM、不碰任何现有执行器。
+ * 两种表示的画面来自**同一个步骤数组**：每一步同时带 arr（顺序表这一刻的数组）
+ * 与 nodes/ptrs（链表这一刻的结点与指针）。所以「左右同步、步骤数一致」
+ * 是数据结构本身的性质，不是 UI 里两份计时器凑出来的巧合。
+ *
+ * 顺序表定长 4，插第 5 个时演示「没有空位」的痛点；链表每一步都只改一两个箭头。
+ * 数组值故意用 A B C D，和链表值一一对应，方便左右对照。
+ */
+export function compareHeadInsertOp() {
+  const steps = [];
+  const push = (o) => steps.push(o);
+
+  // 初始：顺序表 4 格全满，链表 A→B→C→D→NULL，head 指向 A
+  push({
+    arr: ["A", "B", "C", "D"],
+    arrFree: 0,
+    arrMove: -1,
+    nodes: ["A", "B", "C", "D"],
+    head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null]],
+    code: "/* 初始状态 */",
+    note: "顺序表：4 格全满，没留空位。链表：head 指向 A，每个结点拿一张纸条记着下一个的地址。"
+  });
+
+  // 顺序表：腾位置——从后往前挨个挪一格
+  const arr1 = ["A", "B", "C", "D", "—"];
+  push({
+    arr: arr1, arrFree: 4, arrMove: 3,
+    nodes: ["A", "B", "C", "D"], head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null]],
+    code: "for (i = n-1; i >= 0; i--) a[i+1] = a[i];",
+    note: "顺序表要把 D、C、B、A 挨个往后挪一格，给新元素腾出第 1 格。挪的时候得从后往前，不然前面的值会被覆盖掉。"
+  });
+  const arr2 = ["A", "B", "C", "D", "—"];
+  push({
+    arr: arr2, arrFree: 4, arrMove: 2,
+    nodes: ["A", "B", "C", "D"], head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null]],
+    code: "/* 继续挪：C → 第 4 格 */",
+    note: "顺序表：C 也让位。链表这一步什么都不用做——它压根不需要连续的空间。"
+  });
+  const arr3 = ["A", "B", "C", "D", "—"];
+  push({
+    arr: arr3, arrFree: 4, arrMove: 1,
+    nodes: ["A", "B", "C", "D"], head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null]],
+    code: "/* 继续挪：B → 第 3 格 */",
+    note: "顺序表：B 也让位。链表还是原样——要改的只有两张纸条的箭头。"
+  });
+  const arr4 = ["A", "B", "C", "D", "—"];
+  push({
+    arr: arr4, arrFree: 4, arrMove: 0,
+    nodes: ["A", "B", "C", "D"], head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null]],
+    code: "/* 继续挪：A → 第 2 格 */",
+    note: "顺序表：A 挪到第 2 格，第 1 格终于空出来了。链表此时还没动手，但它的「插入」根本不用腾位置。"
+  });
+
+  // 顺序表写入；链表 malloc 新结点（两边同一帧各自做自己的事）
+  push({
+    arr: ["X", "B", "C", "D", "—"], arrFree: 4, arrMove: -1,
+    nodes: ["A", "B", "C", "D", "X"], head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null], [4, null]],
+    code: "a[0] = 'X';  /  Node *p = malloc(...);",
+    note: "顺序表把 X 写进腾出来的第 1 格。链表在别处分配了一个新结点 X，它的纸条暂时还没连进队伍。"
+  });
+
+  // 链表接两步指针（顺序表保持结果不变）
+  push({
+    arr: ["X", "B", "C", "D", "—"], arrFree: -1, arrMove: -1,
+    nodes: ["A", "B", "C", "D", "X"], head: 4,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, null], [4, 0]],
+    code: "p->next = head;  head = p;",
+    note: "链表：让 X 的纸条指向原来的头 A，再把 head 改指 X。整条队伍就接好了——没有一格被挪动。"
+  });
+
+  push({
+    arr: ["X", "A", "B", "C", "D"], arrFree: -1, arrMove: -1,
+    nodes: ["X", "A", "B", "C", "D"], head: 0,
+    arrows: [[0, 1], [1, 2], [2, 3], [3, 4], [4, null]],
+    code: "/* 完成 */",
+    note: "结果一样：X 在最前面。顺序表挪了 4 次才腾出位置；链表只改了 2 个箭头，和队伍有多长无关。"
+  });
+
+  return { steps, log: "头部插入对比：顺序表挪 4 次，链表改 2 个指针" };
+}
+
+/**
  * 反例演示：把「改指针的顺序」写错会怎样。
  * 正确顺序是先 p->next = head，再 head = p；写成先改 head 就会自环。
  */

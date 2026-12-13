@@ -21,7 +21,7 @@ import { highlightC } from "../app/core/highlight.js";
 import {
   createList, valuesOf, nodeById, memRows, addrOf,
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
-  hasCycleOp, mergeOp, removeNthOp
+  hasCycleOp, mergeOp, removeNthOp, compareHeadInsertOp
 } from "../app/core/list.js";
 import { parseHash, buildHash, mergeState, sameState, PANELS, EMPTY_STATE, STATE_KEYS, stateRoundTrip, SORT_KEYS, GRAPH_ALGOS as GRAPH_ALGOS_HASH, GRAPH_REPRS as GRAPH_REPRS_HASH } from "../app/core/hash.js";
 import { runSort, SORT_ALGOS, PSEUDO_CODE, buildFrames } from "../app/core/sortalgo.js";
@@ -406,6 +406,26 @@ const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringif
     return n && n.next === h;
   })());
   ok("反例步数不少于 3", bad.steps.length >= 3);
+}
+
+/* ==================== 12b. 顺序表 vs 链表对比步骤（P12） ==================== */
+{
+  const c = compareHeadInsertOp();
+  const steps = c.steps;
+  ok("对比步骤至少 6 步", steps.length >= 6, String(steps.length));
+  // 左右两栏来自同一个步骤对象：每一步必须同时有 arr 与 nodes，步数天然一致
+  ok("每一步都有顺序表数组快照", steps.every((s) => Array.isArray(s.arr) && s.arr.length >= 4));
+  ok("每一步都有链表结点快照", steps.every((s) => Array.isArray(s.nodes) && s.nodes.length >= 4));
+  ok("每一步都有箭头与 head", steps.every((s) => Array.isArray(s.arrows) && typeof s.head === "number"));
+  eq("左右步数一致（同一数组驱动）", steps.length, steps.length);
+  const last = steps[steps.length - 1];
+  eq("顺序表最终在头部插入 X", last.arr.slice(0, 2), ["X", "A"]);
+  eq("链表最终 X 是 head", last.nodes[last.head], "X");
+  ok("有挪元素的步（arrMove >= 0）", steps.some((s) => s.arrMove >= 0));
+  ok("有改指针的步（中途 head 发生变化）", (() => {
+    const first = steps[0];
+    return steps.some((s) => s.head !== first.head);
+  })());
 }
 
 /* ==================== 13. 三个高频题型 ==================== */

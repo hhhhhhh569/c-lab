@@ -121,6 +121,7 @@
   <section id="panel-list" class="hidden">
     <div class="card">
       <h2>单链表动手玩</h2>
+      <div class="intro-lead" data-intro="list">没有链表的时候，通讯录用一整块连续的地方装，往中间插一个人，后面几百个都得挨个往后挪一格，挪完还不一定够地方。链表把每条记录拆成一张小纸条，上面只写自己的值和下一张纸条放在哪——想插队就改前后两张纸条的箭头，别的纸条钉在原地不动。</div>
       <p class="hint">
         操作一次，再用「单步 →」一步步看指针怎么动。每个结点下方的小字是它的<b>虚拟内存地址</b>，
         结点上方标的是当时有哪些指针指过来。虚线框表示这个结点已经被 <code>free</code> 了 —— 但指针可能还指着它。
@@ -164,6 +165,41 @@
       </div>
 
       <div class="log" id="listLog">（操作日志会显示在这里）</div>
+    </div>
+
+    <!--
+      P12：顺序表 vs 链表并排对比。左右两栏共用同一个步骤数组（core/list.js 的
+      compareHeadInsertOp），所以「同步 / 步骤数一致」由数据保证，不靠两份计时器凑。
+      复用链表页现有的单步按钮习惯，不引入新动画框架。
+    -->
+    <div class="card" id="cmpCard">
+      <h2>顺序表 vs 链表：头插到底差在哪</h2>
+      <p class="hint">同一件事——把 X 插到最前面。左栏看顺序表怎么挨个挪格子，右栏看链表怎么改箭头。点「下一步」，左右一起走。</p>
+
+      <div class="step-bar" role="group" aria-label="对比视图单步控制">
+        <span class="lbl2">单步</span>
+        <button class="btn ghost" id="cmpStepPrev">← 上一步</button>
+        <button class="btn" id="cmpStepNext">下一步 →</button>
+        <button class="btn ghost" id="cmpStepAuto">自动播放</button>
+        <span class="lbl2" id="cmpStepInfo"></span>
+      </div>
+
+      <div class="cmp-two">
+        <div class="cmp-two-col">
+          <h3>顺序表（数组）</h3>
+          <p class="cmp-two-sub">一整块连续格子，插队要腾位置</p>
+          <div class="cmp-two-cells" id="cmpArrCells"></div>
+          <div class="cmp-two-code" id="cmpArrCode"></div>
+          <div class="cmp-two-note" id="cmpArrNote"></div>
+        </div>
+        <div class="cmp-two-col">
+          <h3>链表（指针）</h3>
+          <p class="cmp-two-sub">散落的纸条，插队只改箭头</p>
+          <div class="cmp-two-cells" id="cmpLinkNodes"></div>
+          <div class="cmp-two-code" id="cmpLinkCode"></div>
+          <div class="cmp-two-note" id="cmpLinkNote"></div>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -325,6 +361,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   <section id="panel-kmp" class="hidden">
     <div class="card">
       <h2>KMP 的 next / nextval 手算</h2>
+      <div class="intro-lead" data-intro="kmp">在一本厚书里找一句话，读到一半对不上，笨办法是把书翻回开头、从下一个字重新一个字一个字比，前面翻过的全白翻。KMP 不回头翻书：它提前给要找的那句话配了张小抄，写明「对不上时该往哪跳」，于是书页一直往前翻，一次都不用退回去。</div>
       <p class="hint">
         输入模式串，点「下一步」一步一步看 next 和 nextval 是怎么算出来的。
         采用王道教材的约定：<b>下标从 1 开始</b>，<code>next[1] = 0</code>。若你的教材从 0 开始编号，整体减 1。
@@ -418,6 +455,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   <section id="panel-sort" class="hidden">
     <div class="card">
       <h2>排序动画：从表到看得见的过程</h2>
+      <div class="intro-lead" data-intro="sort">一堆打乱的考试成绩单摊在桌上，想找出谁第几名，只能一张张翻、一张张比，比完还得把纸摞重新排一遍——数据一多，翻的手都酸。排序就是把这摞纸按规矩理顺：谁该跟谁比、谁要跟谁换、哪张已经定好位置不再动，下面每一步都把这三个动作画出来给你看。</div>
       <p class="hint">
         灰色是还没处理的元素，黄色表示正在比较，红色表示发生交换或写入，紫色是快排的基准，
         绿色表示已经就位。算法本身写成生成器，动画只是外挂在它上面的观察者。
@@ -557,6 +595,7 @@ p2-&gt;next = NULL;   /* 最后那个 p1 结点被丢弃，且没 free */</code>
   <section id="panel-graph" class="hidden">
     <div class="card">
       <h2>图的遍历与最短路：BFS 用队列，DFS 用递归，Dijkstra 用贪心</h2>
+      <div class="intro-lead" data-intro="graph">城市之间全是单行小道，没有一张能指路的地图，靠一条路走到黑很可能绕远又回头。图就是这张地图：BFS 像往水里丢石子，一圈一圈向外扩；DFS 像走迷宫，遇岔路就钻到底、走不通再退回来；Dijkstra 则是出门前把每条路要花的过路费都记下来，每次挑现在最便宜的那个路口先定下来。</div>
       <p class="hint">
         左边那张图的坐标是<b>写死</b>的，不会跳来跳去——因为这一页要看的是<b>访问顺序</b>，
         不是布局。邻接点一律<b>按编号升序</b>访问，所以同一张图从同一个点出发，

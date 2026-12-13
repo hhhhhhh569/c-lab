@@ -1186,3 +1186,88 @@
   .notes-drawer-msg.notes-msg-ok {
     border-color: #2b5a3b; background: #14261a; color: #b4ffc9; border: 1px solid #2b5a3b;
   }
+
+  /* ---------- 可视化页签的顶部引入文案（P12，纯展示） ----------
+     视频式开场：先说「没有它会怎样」的痛点，再给一个有画面的生活类比。
+     它不参与交互、不进 hash，只是标题下方、操作区上方的一段文字。 */
+  .intro-lead {
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.85;
+    background: #141b28;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 11px 15px;
+    margin: 2px 0 16px;
+  }
+  .intro-lead::before {
+    content: "▸ 开场先说清楚";
+    display: block;
+    font-size: 11px;
+    letter-spacing: .5px;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  /* ---------- 顺序表 vs 链表 并排对比（P12） ---------- */
+  .cmp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .cmp-two-col {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    background: #10141c;
+    min-width: 0;
+  }
+  .cmp-two-col h3 { font-size: 13.5px; font-weight: 600; margin: 0 0 4px; }
+  .cmp-two-sub { font-size: 11.5px; color: var(--muted); margin: 0 0 10px; }
+  .cmp-two-cells {
+    display: flex;
+    gap: 6px;
+    flex-wrap: nowrap;
+    align-items: center;
+    min-height: 58px;
+    padding: 6px 8px;
+    overflow-x: auto;
+    background: #0c1016;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .cmp-cell {
+    flex: none;
+    min-width: 40px;
+    padding: 8px 6px;
+    border-radius: 6px;
+    border: 1px solid #33405a;
+    background: var(--panel2);
+    text-align: center;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    position: relative;
+  }
+  .cmp-cell small { display: block; font-size: 9px; color: var(--muted); }
+  .cmp-cell.move { border-color: var(--warn); background: #2a2312; color: var(--warn); }
+  .cmp-cell.empty { border-style: dashed; color: var(--muted); background: #12161e; }
+  .cmp-cell.hi { border-color: var(--ok); background: #12291b; color: var(--ok); }
+  .cmp-two-arrow { color: var(--muted); font-size: 12px; flex: none; }
+  .cmp-two-note {
+    font-size: 12px;
+    color: #c4cbd9;
+    line-height: 1.6;
+    min-height: 38px;
+    background: var(--code);
+    border-radius: 6px;
+    padding: 7px 9px;
+    margin-top: 8px;
+  }
+  .cmp-two-code {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11.5px;
+    color: #9ece6a;
+    margin-top: 8px;
+    min-height: 16px;
+    white-space: pre-wrap;
+  }
+  @media (max-width: 720px) {
+    .cmp-two { grid-template-columns: 1fr; }
+  }

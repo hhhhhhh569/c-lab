@@ -42,6 +42,10 @@ const IDS = {
   btnFront: "button", btnBack: "button", btnDel: "button", btnRev: "button", btnClear: "button",
   btnWrong: "button", memTable: "table", stepCode: "div", stepNote: "div", stepInfo: "span",
   listLinkBar: "div",
+  /* P12 顺序表 vs 链表对比视图 */
+  cmpStepPrev: "button", cmpStepNext: "button", cmpStepAuto: "button", cmpStepInfo: "span",
+  cmpArrCells: "div", cmpLinkNodes: "div", cmpArrCode: "div", cmpLinkCode: "div",
+  cmpArrNote: "div", cmpLinkNote: "div",
   lStepNext: "button", lStepPrev: "button", lStepAuto: "button",
   probSelect: "select", probA: "input", probB: "input", probN: "input",
   probRun: "button", probNodes: "div", probCode: "div", probNote: "div",
@@ -198,6 +202,24 @@ initReference();
   eq("清空后回到空链表", byClass($("nodeRow"), "empty-note").length, 1);
   eq("清空后内存表也空", $("memTable").children.length, 0);
   eq("清空后不再显示「练一道相关的题」", $("listLinkBar").children.length, 0);
+
+  /* ---------- P12：顺序表 vs 链表并排对比 ---------- */
+  ok("对比视图初始渲染了顺序表格子", byClass($("cmpArrCells"), "cmp-cell").length >= 4);
+  ok("对比视图初始渲染了链表结点", byClass($("cmpLinkNodes"), "node").length >= 4);
+  const cmpInfo = String($("cmpStepInfo").textContent);
+  ok("对比步骤信息栏显示总步数", /第 \d+ \/ \d+ 步/.test(cmpInfo), cmpInfo);
+  const cmpTotal = parseInt(cmpInfo.split("/")[1], 10);
+  ok("对比视图有足够步数", cmpTotal >= 6, cmpInfo);
+  $("cmpStepNext").click();
+  eq("左右同步推进到第 2 步", listDemo.compareAt, 1);
+  ok("推进后顺序表仍渲染出格子", byClass($("cmpArrCells"), "cmp-cell").length >= 4);
+  ok("推进后链表仍渲染出结点", byClass($("cmpLinkNodes"), "node").length >= 4);
+  ok("左右两栏读到同一个步号", String($("cmpStepInfo").textContent).indexOf("第 2 /") === 0);
+  // 再点到底：next() 到末尾会绕回第 0 步，所以按步号走到 cmpTotal-1 即停
+  for (let i = listDemo.compareAt; i < cmpTotal - 1; i++) $("cmpStepNext").click();
+  eq("走到最后一步", listDemo.compareAt, cmpTotal - 1);
+  ok("顺序表末尾第一格是 X", byClass($("cmpArrCells"), "cmp-cell")[0].textContent.indexOf("X") !== -1);
+  ok("链表末尾有 X 结点", byClass($("cmpLinkNodes"), "node").some((n) => n.textContent === "X"));
 
   /* ---------- 动画 → 题：「练一道相关的题」 ---------- */
   /*

@@ -9,7 +9,7 @@ import { esc } from "../core/html.js";
 import {
   addrOf, createList, memRows, valuesOf, nodeById,
   pushFrontOp, pushBackOp, removeValueOp, reverseOp, wrongOrderOp,
-  hasCycleOp, mergeOp, removeNthOp
+  hasCycleOp, mergeOp, removeNthOp, compareHeadInsertOp
 } from "../core/list.js";
 import { resolveStep, topicForAnim, quizStateForTopic, OPS, MARKS } from "../core/link.js";
 
@@ -453,6 +453,73 @@ export function initListDemo(hooks) {
   $("pStepPrev").addEventListener("click", () => prob.prev());
   $("pStepAuto").addEventListener("click", () => prob.auto());
 
+  /* ==================== 顺序表 vs 链表 并排对比（P12） ==================== */
+  /*
+   * 两边的画面都来自同一个步骤对象：左边读 st.arr / st.arrMove，右边读
+   * st.nodes / st.arrows / st.head。一个 makePlayer 驱动两栏，步骤号天然同步，
+   * 左右步数必然相等——不需要两份计时器，也没有「一边播完一边还在动」的可能。
+   * 这一段不写 hash：它是纯对比演示，不是可分享的动画状态。
+   */
+  const cmpArrCells = $("cmpArrCells");
+  const cmpLinkNodes = $("cmpLinkNodes");
+
+  function renderCmpArr(st) {
+    cmpArrCells.innerHTML = "";
+    if (!st) return;
+    st.arr.forEach((v, i) => {
+      const cell = el("div", "cmp-cell", v);
+      cell.appendChild(el("small", "", "[" + i + "]"));
+      if (i === st.arrMove) cell.classList.add("move");
+      if (i === st.arrFree) cell.classList.add("empty");
+      cmpArrCells.appendChild(cell);
+    });
+  }
+
+  function renderCmpLink(st) {
+    cmpLinkNodes.innerHTML = "";
+    if (!st) return;
+    const arrow = (to) => el("span", "cmp-two-arrow", to === null ? "→ NULL" : "→");
+    st.nodes.forEach((v, i) => {
+      const wrap = el("div", "node-wrap");
+      if (i === st.head) wrap.appendChild(el("span", "ptr-tag", "head"));
+      const box = el("div", "node", v);
+      // 新插入的 X 用绿色高亮，指向刚改过的箭头用 cur 色，方便一眼看出改了哪
+      if (v === "X") box.classList.add("new");
+      if (st.arrows.some((a) => a[0] === i && a[1] !== null)) box.classList.add("cur");
+      wrap.appendChild(box);
+      cmpLinkNodes.appendChild(wrap);
+      cmpLinkNodes.appendChild(arrow(st.arrows[i][1]));
+    });
+  }
+
+  const compare = makePlayer({
+    onPlay: (playing) => paintAutoBtn($("cmpStepAuto"), playing),
+    onStep(st, at, total) {
+      $("cmpStepInfo").textContent = "第 " + (at + 1) + " / " + total + " 步";
+      if (!st) {
+        cmpArrCells.innerHTML = "";
+        cmpLinkNodes.innerHTML = "";
+        $("cmpArrCode").textContent = "";
+        $("cmpLinkCode").textContent = "";
+        $("cmpArrNote").textContent = "";
+        $("cmpLinkNote").textContent = "";
+        return;
+      }
+      renderCmpArr(st);
+      renderCmpLink(st);
+      $("cmpArrCode").textContent = st.code;
+      $("cmpLinkCode").textContent = st.code;
+      $("cmpArrNote").textContent = st.note;
+      $("cmpLinkNote").textContent = st.note;
+    }
+  });
+
+  $("cmpStepPrev").addEventListener("click", () => compare.prev());
+  $("cmpStepNext").addEventListener("click", () => compare.next());
+  $("cmpStepAuto").addEventListener("click", () => compare.auto());
+  compare.set(compareHeadInsertOp().steps, false);
+  paintAutoBtn($("cmpStepAuto"), false);
+
   /* ----- 初始化 ----- */
   basic.set([], false);
   /*
@@ -508,5 +575,12 @@ export function initListDemo(hooks) {
     return r.list;
   }
 
-  return { play, get steps() { return basic.steps; }, get at() { return basic.at; } };
+  return {
+    play,
+    get steps() { return basic.steps; },
+    get at() { return basic.at; },
+    /** P12 对比视图：步数与当前步号，供 E2E 核对左右同步。 */
+    get compareAt() { return compare.at; },
+    get compareLen() { return compare.len; }
+  };
 }

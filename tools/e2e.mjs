@@ -1710,6 +1710,97 @@ try {
   await page.reload();
   await page.waitForTimeout(250);
 
+  /* ---------- 25. P12：四页签引入文案 + 顺序表 vs 链表对比 ---------- */
+  /*
+   * 文案是纯展示，但要验「真的渲染出来、不是空标签、长度合理」。
+   * 长度下界挡「空壳」，上界挡「把整段 README 黏进来」；
+   * 再用关键词确认每条都同时有「痛点」和「类比」，而不是教科书目录。
+   */
+  const INTRO_KEYS = {
+    list: ["挪", "纸条"],
+    sort: ["翻", "摞"],
+    graph: ["绕远", "石子"],
+    kmp: ["翻书", "小抄"]
+  };
+  await page.goto(PAGE + "#panel=list");
+  await page.waitForTimeout(200);
+  const introTexts = await page.locator(".intro-lead").evaluateAll((els) =>
+    els.map((e) => ({ key: e.getAttribute("data-intro"), text: e.textContent.trim() })));
+  eq("四个页签各有一段引入文案", introTexts.length, 4);
+  eq("引入文案的 data-intro 键齐全",
+    introTexts.map((x) => x.key).sort(), ["graph", "kmp", "list", "sort"]);
+  for (const x of introTexts) {
+    ok("[" + x.key + "] 文案非空且长度合理（20–200 字）",
+      x.text.length >= 20 && x.text.length <= 200, x.text.length + " 字：" + x.text.slice(0, 30));
+    ok("[" + x.key + "] 文案含痛点与类比关键词",
+      INTRO_KEYS[x.key].every((k) => x.text.indexOf(k) !== -1), x.text.slice(0, 60));
+    ok("[" + x.key + "] 文案没有「简单/容易」这类空话",
+      x.text.indexOf("简单") === -1 && x.text.indexOf("容易") === -1);
+  }
+  // 展示位置：文案在标题下方、操作区上方（DOM 顺序）
+  const introBeforeHint = await page.evaluate(() => {
+    const lead = document.querySelector('#panel-list .intro-lead');
+    const hint = lead.parentElement.querySelector('.hint');
+    return !!lead && !!hint && (lead.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+  ok("引入文案在标题与操作区之间（.hint 之前）", introBeforeHint);
+
+  /*
+   * 「DOM 里有文字」不等于「用户看得见文字」——沿用笔记代码块那条断言的做法，
+   * 直接读浏览器算出的颜色与盒尺寸，按 WCAG 公式算相对亮度比：
+   *   可见性：display 非 none、offsetParent 非空、宽高都 > 0；
+   *   可读性：文字色与背景色对比度 >= 4.5（与全局正文同一档）。
+   */
+  const introVisual = await page.evaluate(() => {
+    const e = document.querySelector('#panel-list .intro-lead');
+    const cs = getComputedStyle(e);
+    const lum = (rgb) => {
+      const nums = rgb.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * nums[0] + 0.7152 * nums[1] + 0.0722 * nums[2];
+    };
+    const a = lum(cs.color), b = lum(cs.backgroundColor);
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    return {
+      visible: cs.display !== "none" && e.offsetParent !== null && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0,
+      ratio: Math.round(ratio * 100) / 100,
+      color: cs.color, bg: cs.backgroundColor
+    };
+  });
+  ok("引入文案真实可见（有非零尺寸、display 非 none）", introVisual.visible, JSON.stringify(introVisual));
+  ok("引入文案文字与背景对比度 >= 4.5（WCAG 正常文字）",
+    introVisual.ratio >= 4.5,
+    "color=" + introVisual.color + " bg=" + introVisual.bg + " ratio=" + introVisual.ratio);
+
+  /* 对比视图：左右两栏同时可见、同一步号、步数一致 */
+  await page.locator('.tab[data-panel="list"]').click();
+  await page.waitForTimeout(150);
+  const cmpVisible = await page.evaluate(() => {
+    const a = document.getElementById("cmpArrCells");
+    const b = document.getElementById("cmpLinkNodes");
+    const vis = (e) => !!e && e.offsetParent !== null && getComputedStyle(e).display !== "none";
+    return { a: vis(a), b: vis(b), bothInCard: !!document.getElementById("cmpCard") };
+  });
+  ok("对比视图左右两栏同时可见", cmpVisible.a && cmpVisible.b && cmpVisible.bothInCard,
+    JSON.stringify(cmpVisible));
+  const cmpLen = await page.evaluate(() => window.__clab.listDemo.compareLen);
+  const cmpAt0 = await page.evaluate(() => window.__clab.listDemo.compareAt);
+  ok("对比视图有多步且从第 1 步起", cmpLen >= 6 && cmpAt0 === 0, cmpLen + " 步 / 当前 " + cmpAt0);
+  await page.locator("#cmpStepNext").click();
+  const cmpAt1 = await page.evaluate(() => window.__clab.listDemo.compareAt);
+  eq("单步后左右同到第 2 步", cmpAt1, 1);
+  const cmpInfo = await page.locator("#cmpStepInfo").textContent();
+  ok("信息栏与播放器步号一致", cmpInfo.indexOf("第 2 / " + cmpLen + " 步") === 0, cmpInfo);
+  // 走到底：页面上的 X 在两边都出现，且步数仍是同一个数组的长度
+  for (let i = cmpAt1; i < cmpLen - 1; i++) await page.locator("#cmpStepNext").click();
+  eq("走到最后一步", await page.evaluate(() => window.__clab.listDemo.compareAt), cmpLen - 1);
+  ok("顺序表末尾第一格是 X",
+    (await page.locator("#cmpArrCells .cmp-cell").first().textContent()).indexOf("X") !== -1);
+  ok("链表末尾有 X 结点",
+    (await page.locator("#cmpLinkNodes").textContent()).indexOf("X") !== -1);
+
   /* ---------- 19. 没有页面级 JS 错误 ---------- */
   eq("没有未捕获的页面错误", pageErrors, []);
 } catch (e) {
