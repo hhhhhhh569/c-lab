@@ -339,6 +339,31 @@ try {
     }
   }
 
+  /*
+   * 8.7 第三批经 tools/add-content.mjs 导入的陷阱（Obsidian 笔记
+   * 「99_错题与杂项/C语言常见错误与坑」→ 定义处 * vs 使用处 * / int* 与 float* 基类型 / 只换形参的 swap）。
+   * 做法与 8.5、8.6 完全相同，行数来自 traps.js 里真实写了几行，不是抄的。
+   * 关键结论词也取自正文：写死一份「渲染后必须出现」的语义锚点，正文被改空会立刻红。
+   */
+  {
+    const batch = [
+      ["t25", "解引用", 5],
+      ["t26", "基类型", 5],
+      ["t20", "副本", 4]
+    ];
+    for (const [topic, keyword, rows] of batch) {
+      const pit = page.locator(`#trapList .pit[data-topic="${topic}"]`);
+      eq(`导入的陷阱 ${topic} 有且只有一条`, await pit.count(), 1);
+      await pit.locator(".pit-head").click();
+      ok(`导入的陷阱 ${topic} 能展开`,
+        await pit.evaluate((n) => n.classList.contains("open")));
+      eq(`导入的陷阱 ${topic} 结果表行数`, await pit.locator(".trap-out tbody tr").count(), rows);
+      ok(`导入的陷阱 ${topic} 正文含关键结论「${keyword}」`,
+        (await pit.textContent()).indexOf(keyword) !== -1);
+      await pit.locator(".pit-head").click();   // 收回去
+    }
+  }
+
   /* ---------- 9. 全站搜索能命中新内容 ---------- */
   await page.locator("#searchInput").fill("整数溢出");
   await page.waitForTimeout(300);

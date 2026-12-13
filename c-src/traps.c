@@ -30,6 +30,22 @@ static int bump(void) { g_calls++; return 1; }
 typedef struct { char a; int b; char c; } Padded;      /* padded to 12 */
 typedef struct { int a; int b; int c; } Packed3;       /* 12, no padding */
 
+/* ---- trap: swapping the pointer FORMAL PARAMETERS swaps only the copies ---- */
+static void swap_formals(int *p1, int *p2)
+{
+    int *t = p1;
+    p1 = p2;
+    p2 = t;
+}
+
+/* ---- the correct form: swap what the pointers POINT AT ---- */
+static void swap_pointees(int *p1, int *p2)
+{
+    int t = *p1;
+    *p1 = *p2;
+    *p2 = t;
+}
+
 /* ---- trap: switch without break falls through every following case ---- */
 static void grade(int score, char *buf, size_t cap)
 {
@@ -165,6 +181,41 @@ int main(void)
     printf("~flags & 0xFF    = %u\n", inv_masked);
     printf("us+1             = %d\n", us_plus);
 
+    /* ---- 12. the * in a declaration is part of the type, not a deref ---- */
+    int ta = 7;
+    int *tp1 = &ta;                 /* declaration: p1 is int *; ta is a real object */
+    printf("*tp1             = %d\n", *tp1);        /* deref: 7 */
+    *tp1 = 42;                      /* deref on the left: writes through */
+    printf("ta after *tp1=42 = %d\n", ta);
+    printf("sizeof(int*)     = %zu\n", sizeof(int *));
+
+    /* ---- 13. int * vs float *: same address, different interpretation ---- */
+    int ia = 1;
+    float fv = 1.0f;
+    int *ipa = &ia;                 /* the base type must match the pointee */
+    float *fpv = &fv;
+    int f_bits;                     /* copy bytes to inspect them without UB */
+    memcpy(&f_bits, &fv, sizeof f_bits);
+    int i_bits;
+    memcpy(&i_bits, &ia, sizeof i_bits);
+    float int_as_float;
+    memcpy(&int_as_float, &ia, sizeof int_as_float);
+    float cast_val = (float)ia;     /* converting the VALUE is fine */
+    printf("bits of 1.0f     = 0x%08X\n", (unsigned)f_bits);
+    printf("bits of int 1    = 0x%08X\n", (unsigned)i_bits);
+    printf("int 1 as float   = %g\n", (double)int_as_float);
+    printf("(float)1         = %g\n", (double)cast_val);
+    printf("sizeof(int)==sizeof(float) %d\n", (int)(sizeof(int) == sizeof(float)));
+    printf("*ipa / *fpv      = %d %g\n", *ipa, (double)*fpv);
+
+    /* ---- 14. swapping the pointer parameters does not touch the caller ---- */
+    int sx = 1, sy = 2;
+    swap_formals(&sx, &sy);         /* only the copies are swapped */
+    int sx_after_bad = sx, sy_after_bad = sy;
+    printf("after bad swap   = %d %d\n", sx, sy);
+    swap_pointees(&sx, &sy);        /* this one really swaps */
+    printf("after good swap  = %d %d\n", sx, sy);
+
     /* ------------- assertions: the page quotes these ------------- */
     assert(u_wrap == 0u);
     assert(big == 2147483648LL);
@@ -212,5 +263,17 @@ int main(void)
     assert(inv == -16);
     assert(inv_masked == 240u);
     assert(us_plus == 65536);
+    /* the * in a declaration is part of the type; the * in an expression is a deref */
+    assert(tp1 == &ta);
+    assert(ta == 42);
+    /* int * and float * differ in how the bytes are READ, not in the address */
+    assert(f_bits == 0x3F800000);
+    assert(i_bits == 0x00000001);
+    assert(int_as_float > 0.0f && int_as_float < 1.0e-40f);   /* 1.401298e-45 */
+    assert(cast_val == 1.0f);
+    assert(sizeof(int) == sizeof(float));
+    /* swapping the pointer parameters changes nothing in the caller */
+    assert(sx_after_bad == 1 && sy_after_bad == 2);
+    assert(sx == 2 && sy == 1);
     return 0;
 }
